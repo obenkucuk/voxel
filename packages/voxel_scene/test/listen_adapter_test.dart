@@ -26,4 +26,27 @@ void main() {
 
     await tester.pump(const Duration(milliseconds: 350));
   });
+
+  test('removing a duplicate listener twice unsubscribes all registrations without leaking closures', () {
+    final model = VoxelModel(width: 4, height: 4, depth: 4);
+    final doc = VoxelDocument(model);
+    addTearDown(doc.dispose);
+    final bridge = doc.asFlutterListenable;
+
+    var calls = 0;
+    void cb() => calls++;
+
+    bridge.addListener(cb);
+    bridge.addListener(cb);
+
+    doc.paint([(x: 0, y: 0, z: 0)], 0xFFFFFFFF);
+    expect(calls, greaterThan(0));
+    final callsBeforeRemoval = calls;
+
+    bridge.removeListener(cb);
+    bridge.removeListener(cb);
+
+    doc.paint([(x: 1, y: 0, z: 0)], 0xFFFFFFFF);
+    expect(calls, callsBeforeRemoval);
+  });
 }

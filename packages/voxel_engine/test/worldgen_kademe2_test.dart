@@ -31,6 +31,29 @@ void main() {
     }
   });
 
+  test('CaveCarver CaveChunkGrid handles negative cavernBelowY and low maxSurfaceY < 3 without stale data', () {
+    final carver = CaveCarver(
+      cave: simplexNoise(2024 ^ 0x6789ABC, 0.050, 2),
+      cavern: simplexNoise(2024 ^ 0x789ABCD, 0.020, 2),
+      seaLevel: -10,
+      minDepth: 0,
+      cavernBelowY: -10,
+    );
+    final grid = carver.createChunkGrid();
+    grid.fillChunk(0, 0, 60);
+    grid.fillChunk(16, 0, 2);
+
+    for (var lz = 0; lz < ChunkSize.sizeZ; lz++) {
+      for (var lx = 0; lx < ChunkSize.sizeX; lx++) {
+        expect(
+          grid.carvedLocal(lx, 1, lz, 2),
+          carver.carved(16 + lx, 1, lz, 2),
+          reason: 'mismatch at local ($lx, 1, $lz)',
+        );
+      }
+    }
+  });
+
   test('SpecGenerator 2D column cache, TreePrefabCache, and PrefabStructure generate deterministically without border seams', () {
     final ids = <String, int>{
       'air': 0,

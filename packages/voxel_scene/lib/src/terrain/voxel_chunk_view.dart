@@ -53,6 +53,7 @@ class VoxelChunkView implements ChunkMeshSink {
   final Map<ChunkPos, List<InstancedTerrainGeometry>> _regionGeoms = {};
   final Map<ChunkPos, int> _regionQuads = {};
   final Set<ChunkPos> _dirty = {};
+  bool _frameAdvancedExternally = false;
 
   late final QuarantinedBufferPool<scene_gpu.DeviceBuffer> _recordPool = QuarantinedBufferPool<scene_gpu.DeviceBuffer>(
     allocate: (capacityBytes) =>
@@ -70,7 +71,10 @@ class VoxelChunkView implements ChunkMeshSink {
   int get pooledBufferCount => _recordPool.pooledBufferCount;
 
   /// Advances the GPU buffer quarantine frame fence once per rendered frame.
-  void advanceFrame() => _recordPool.advanceFrame();
+  void advanceFrame() {
+    _frameAdvancedExternally = true;
+    _recordPool.advanceFrame();
+  }
 
   void setSkyIntensity(double value) {
     matSolid.skyIntensity = value;
@@ -123,7 +127,10 @@ class VoxelChunkView implements ChunkMeshSink {
 
   /// Rebuilds dirty regions closest to [near] within [budgetUsec].
   void rebuild(ChunkPos near, {int budgetUsec = rebuildBudgetUsec}) {
-    _recordPool.advanceFrame();
+    if (!_frameAdvancedExternally) {
+      _recordPool.advanceFrame();
+    }
+    _frameAdvancedExternally = false;
     if (_dirty.isEmpty) {
       _recordPool.trimReady();
       return;
@@ -226,13 +233,13 @@ class VoxelChunkView implements ChunkMeshSink {
     _regions[region] = node;
   }
 
-  /// Releases all region GPU buffers and trims the buffer pool.
+  /// Releases all region GPU buffers and disposes the buffer pool.
   void dispose() {
     for (final region in _regions.keys.toList()) {
       _releaseRegion(region);
     }
     _chunks.clear();
     _dirty.clear();
-    _recordPool.trimReady(maxBytes: 0);
+    _recordPool.dispose();
   }
 }

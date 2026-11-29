@@ -154,7 +154,6 @@ final class VoxelShapeBvh {
       }
       if (right < nth) lo = left;
       if (nth < left) hi = right;
-      if (left > right && (right >= nth || nth >= left)) break;
     }
   }
 

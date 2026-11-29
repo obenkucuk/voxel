@@ -162,9 +162,7 @@ typedef _ShaderSlots = ({Object frameInfo, Object transform});
 /// and receives its model matrix as a uniform. This avoids a Matrix4 object
 /// and 80-byte transform/color record for every individual block.
 class _VoxelBatch extends Geometry {
-  _VoxelBatch(this.count, this.kind, double radius, this._lease) {
-    this.radius = radius;
-  }
+  _VoxelBatch(this.count, this.kind, this.radius, this._lease);
   static final _uniformSlots = Expando<_ShaderSlots>('voxelUniformSlots');
   static _ShaderSlots _slotsFor(gpu.Shader shader) => _uniformSlots[shader] ??= (
     frameInfo: shader.getUniformSlot('FrameInfo'),
@@ -174,15 +172,11 @@ class _VoxelBatch extends Geometry {
   final VoxelMeshKind kind;
   PooledBufferLease<scene_gpu.DeviceBuffer>? _lease;
   bool _inShadowProxyPass = false;
-  late double _radius;
-  double get radius => _radius;
-  set radius(double value) {
-    _radius = value;
-  }
+  double radius;
 
   MeshDrawSelection drawSelector(MeshDrawContext context) => VoxelGeometry.selectRoundedDraw(
     context.pass,
-    radius: _radius,
+    radius: radius,
     onShadowPass: (inShadowPass) => _inShadowProxyPass = inShadowPass,
   );
 

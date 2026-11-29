@@ -115,7 +115,7 @@ class CaveCarver {
 final class CaveChunkGrid {
   CaveChunkGrid._(this._carver)
     : _caveGrid = Float64List(_sliceStride * _maxGridY),
-      _cavernGrid = Float64List(_sliceStride * (((_carver.cavernBelowY - 1) >> 2) + 2));
+      _cavernGrid = Float64List(_sliceStride * ((math.max(0, _carver.cavernBelowY - 1) >> 2) + 2));
 
   static const int _gridXZ = 5; // x, z = 0, 4, 8, 12, 16
   static const int _sliceStride = _gridXZ * _gridXZ; // 25
@@ -128,7 +128,7 @@ final class CaveChunkGrid {
   /// Pre-samples lattice corners for chunk origin `([ox], [oz])` up to [maxSurfaceY].
   void fillChunk(int ox, int oz, int maxSurfaceY) {
     final maxY = math.min(ChunkSize.sizeY - 1, maxSurfaceY - 1);
-    if (maxY < 2) return;
+    if (maxY < 0) return;
     final maxGy = (maxY >> 2) + 1;
     final caveNoise = _carver.cave;
     for (var gy = 0; gy <= maxGy; gy++) {
@@ -144,7 +144,7 @@ final class CaveChunkGrid {
     }
 
     final maxCavernY = math.min(maxY, _carver.cavernBelowY - 1);
-    if (maxCavernY >= 2) {
+    if (maxCavernY >= 0) {
       final maxCavGy = (maxCavernY >> 2) + 1;
       final cavernNoise = _carver.cavern;
       for (var gy = 0; gy <= maxCavGy; gy++) {

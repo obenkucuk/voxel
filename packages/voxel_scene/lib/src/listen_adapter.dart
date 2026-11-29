@@ -16,20 +16,10 @@ final class _ListenFlutterBridge implements flutter.Listenable {
   _ListenFlutterBridge(this._source);
 
   final listen.Listenable _source;
-  final Map<flutter.VoidCallback, listen.VoidCallback> _wrapped = {};
 
   @override
-  void addListener(flutter.VoidCallback listener) {
-    void forward() => listener();
-    _wrapped[listener] = forward;
-    _source.addListener(forward);
-  }
+  void addListener(flutter.VoidCallback listener) => _source.addListener(listener);
 
   @override
-  void removeListener(flutter.VoidCallback listener) {
-    final forward = _wrapped.remove(listener);
-    if (forward != null) {
-      _source.removeListener(forward);
-    }
-  }
+  void removeListener(flutter.VoidCallback listener) => _source.removeListener(listener);
 }

@@ -154,4 +154,29 @@ void main() {
     expect(pool.pooledBufferCount, 0);
     pool.release(reused);
   });
+
+  test('dispose immediately evicts newly released quarantined buffers and resets counts', () {
+    var nextId = 0;
+    final evicted = <int>[];
+    final pool = QuarantinedBufferPool<_FakeDeviceBuffer>(
+      allocate: (bytes) => _FakeDeviceBuffer(++nextId, bytes),
+      onEvict: (buffer) => evicted.add(buffer.id),
+      quarantineFrames: 4,
+      minBucketBytes: 4096,
+      maxPooledBytes: 1024 * 1024,
+    );
+
+    final a = pool.acquire(4096);
+    final b = pool.acquire(8192);
+    pool.release(a);
+    pool.release(b);
+    expect(pool.pooledBufferCount, 2);
+    expect(pool.pooledBytes, 4096 + 8192);
+
+    // Both buffers are still inside quarantineFrames (frame 0), yet dispose evicts them immediately.
+    pool.dispose();
+    expect(pool.pooledBytes, 0);
+    expect(pool.pooledBufferCount, 0);
+    expect(evicted, unorderedEquals([a.buffer.id, b.buffer.id]));
+  });
 }

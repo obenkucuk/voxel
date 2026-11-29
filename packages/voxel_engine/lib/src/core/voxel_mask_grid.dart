@@ -45,17 +45,52 @@ final class VoxelMaskGrid {
       chunk.subMask[ly >> 3] |= 1 << (((ly & 4) << 2) | ((lz >> 2) << 2) | (lx >> 2));
       count++;
     }
-    return VoxelMaskGrid._(width, height, depth, count, Map.unmodifiable(chunks));
+    final chunksX = (width + 15) >> 4;
+    final chunksY = (height + 15) >> 4;
+    final chunksZ = (depth + 15) >> 4;
+    final totalChunks = chunksX * chunksY * chunksZ;
+    List<VoxelMaskChunk?>? flatChunks;
+    if (totalChunks <= _maxFlatChunks) {
+      flatChunks = List<VoxelMaskChunk?>.filled(totalChunks, null);
+      for (final c in chunks.values) {
+        flatChunks[(c.cy * chunksZ + c.cz) * chunksX + c.cx] = c;
+      }
+    }
+    return VoxelMaskGrid._(
+      width,
+      height,
+      depth,
+      count,
+      chunksX,
+      chunksY,
+      chunksZ,
+      chunks,
+      flatChunks,
+    );
   }
 
-  VoxelMaskGrid._(this.width, this.height, this.depth, this.length, this._chunks);
+  VoxelMaskGrid._(
+    this.width,
+    this.height,
+    this.depth,
+    this.length,
+    this._chunksX,
+    this._chunksY,
+    this._chunksZ,
+    this._chunks,
+    this._flatChunks,
+  );
+
+  static const int _maxFlatChunks = 4096;
 
   /// Board dimensions in integer grid cells.
   final int width, height, depth;
 
   /// Total occupied cell count.
   final int length;
+  final int _chunksX, _chunksY, _chunksZ;
   final Map<int, VoxelMaskChunk> _chunks;
+  final List<VoxelMaskChunk?>? _flatChunks;
   List<VoxelCell>? _cellsCache;
 
   /// Whether the grid contains zero occupied cells.
@@ -69,7 +104,13 @@ final class VoxelMaskGrid {
 
   /// Looks up an occupied `16³` chunk by chunk coordinates, or `null` if air.
   VoxelMaskChunk? chunkAt(int cx, int cy, int cz) {
-    if (cx < 0 || cy < 0 || cz < 0) return null;
+    if (cx < 0 || cy < 0 || cz < 0 || cx >= _chunksX || cy >= _chunksY || cz >= _chunksZ) {
+      return null;
+    }
+    final flat = _flatChunks;
+    if (flat != null) {
+      return flat[(cy * _chunksZ + cz) * _chunksX + cx];
+    }
     return _chunks[packChunkKey(cx, cy, cz)];
   }
 
@@ -87,9 +128,12 @@ final class VoxelMaskGrid {
     if (x < 0 || y < 0 || z < 0 || x >= width || y >= height || z >= depth) {
       return false;
     }
-    final chunk = _chunks[packChunkKey(x >> 4, y >> 4, z >> 4)];
-    if (chunk == null) return false;
-    return chunk.containsLocal(x & 15, y & 15, z & 15);
+    final cx = x >> 4, cy = y >> 4, cz = z >> 4;
+    final flat = _flatChunks;
+    final chunk = flat != null
+        ? flat[(cy * _chunksZ + cz) * _chunksX + cx]
+        : _chunks[packChunkKey(cx, cy, cz)];
+    return chunk != null && chunk.containsLocal(x & 15, y & 15, z & 15);
   }
 
   /// Occupancy lookup for a [VoxelCell].
@@ -130,100 +174,141 @@ final class VoxelMaskGrid {
       return null;
     }
     var near = 0.0, far = maxDistance;
+    final activeX = dx.abs() >= 1e-12;
+    final activeY = dy.abs() >= 1e-12;
+    final activeZ = dz.abs() >= 1e-12;
+    final invDx = activeX ? 1.0 / dx : 0.0;
+    final invDy = activeY ? 1.0 / dy : 0.0;
+    final invDz = activeZ ? 1.0 / dz : 0.0;
 
     // Clip against grid bounds [0..width] x [0..height] x [0..depth].
-    if (dx.abs() < 1e-12) {
+    if (!activeX) {
       if (ox < 0 || ox > width) return null;
     } else {
-      final a = -ox / dx, b = (width - ox) / dx;
+      final a = -ox * invDx, b = (width - ox) * invDx;
       near = math.max(near, math.min(a, b));
       far = math.min(far, math.max(a, b));
     }
-    if (dy.abs() < 1e-12) {
+    if (!activeY) {
       if (oy < 0 || oy > height) return null;
     } else {
-      final a = -oy / dy, b = (height - oy) / dy;
+      final a = -oy * invDy, b = (height - oy) * invDy;
       near = math.max(near, math.min(a, b));
       far = math.min(far, math.max(a, b));
     }
-    if (dz.abs() < 1e-12) {
+    if (!activeZ) {
       if (oz < 0 || oz > depth) return null;
     } else {
-      final a = -oz / dz, b = (depth - oz) / dz;
+      final a = -oz * invDz, b = (depth - oz) * invDz;
       near = math.max(near, math.min(a, b));
       far = math.min(far, math.max(a, b));
     }
     if (near > far) return null;
 
     final maxX = width - 1, maxY = height - 1, maxZ = depth - 1;
+    final posX = dx > 0 ? 1 : 0, posY = dy > 0 ? 1 : 0, posZ = dz > 0 ? 1 : 0;
+    final flat = _flatChunks;
+    final chunksX = _chunksX, chunksZ = _chunksZ;
+    final chunks = _chunks;
     var t = near;
     while (t <= far) {
       final gx = ox + dx * t;
       final rx = gx.round();
-      final onX = (gx - rx).abs() < 1e-9;
-      final lowX = (onX ? rx - 1 : gx.floor()).clamp(0, maxX);
-      final highX = (onX ? rx : lowX).clamp(0, maxX);
+      final int lowX, highX;
+      if ((gx - rx).abs() < 1e-9) {
+        lowX = (rx - 1).clamp(0, maxX);
+        highX = rx.clamp(0, maxX);
+      } else {
+        lowX = highX = gx.floor().clamp(0, maxX);
+      }
       final cellX = dx < 0 ? lowX : highX;
 
       final gy = oy + dy * t;
       final ry = gy.round();
-      final onY = (gy - ry).abs() < 1e-9;
-      final lowY = (onY ? ry - 1 : gy.floor()).clamp(0, maxY);
-      final highY = (onY ? ry : lowY).clamp(0, maxY);
+      final int lowY, highY;
+      if ((gy - ry).abs() < 1e-9) {
+        lowY = (ry - 1).clamp(0, maxY);
+        highY = ry.clamp(0, maxY);
+      } else {
+        lowY = highY = gy.floor().clamp(0, maxY);
+      }
       final cellY = dy < 0 ? lowY : highY;
 
       final gz = oz + dz * t;
       final rz = gz.round();
-      final onZ = (gz - rz).abs() < 1e-9;
-      final lowZ = (onZ ? rz - 1 : gz.floor()).clamp(0, maxZ);
-      final highZ = (onZ ? rz : lowZ).clamp(0, maxZ);
+      final int lowZ, highZ;
+      if ((gz - rz).abs() < 1e-9) {
+        lowZ = (rz - 1).clamp(0, maxZ);
+        highZ = rz.clamp(0, maxZ);
+      } else {
+        lowZ = highZ = gz.floor().clamp(0, maxZ);
+      }
       final cellZ = dz < 0 ? lowZ : highZ;
 
-      for (var x = lowX; x <= highX; x++) {
-        for (var y = lowY; y <= highY; y++) {
-          for (var z = lowZ; z <= highZ; z++) {
-            if (containsXYZ(x, y, z)) return t;
+      var stepShift = 0; // 0 => 1-cell step, 2 => 4x4x4 brick skip, 4 => 16^3 chunk skip
+      final sameChunk = (lowX >> 4) == (highX >> 4) &&
+          (lowY >> 4) == (highY >> 4) &&
+          (lowZ >> 4) == (highZ >> 4);
+      if (sameChunk) {
+        final cx = lowX >> 4, cy = lowY >> 4, cz = lowZ >> 4;
+        final chunk = flat != null
+            ? flat[(cy * chunksZ + cz) * chunksX + cx]
+            : chunks[packChunkKey(cx, cy, cz)];
+        if (chunk == null) {
+          if (t >= far) return null;
+          final parallelBoundary =
+              (!activeX && lowX != highX) || (!activeY && lowY != highY) || (!activeZ && lowZ != highZ);
+          if (!parallelBoundary) stepShift = 4;
+        } else {
+          final sameBrick = (lowX >> 2) == (highX >> 2) &&
+              (lowY >> 2) == (highY >> 2) &&
+              (lowZ >> 2) == (highZ >> 2);
+          if (sameBrick && !chunk.hasSubchunk((lowX & 15) >> 2, (lowY & 15) >> 2, (lowZ & 15) >> 2)) {
+            if (t >= far) return null;
+            final parallelBoundary =
+                (!activeX && lowX != highX) || (!activeY && lowY != highY) || (!activeZ && lowZ != highZ);
+            if (!parallelBoundary) stepShift = 2;
+          } else {
+            for (var x = lowX; x <= highX; x++) {
+              for (var y = lowY; y <= highY; y++) {
+                for (var z = lowZ; z <= highZ; z++) {
+                  if (chunk.containsLocal(x & 15, y & 15, z & 15)) return t;
+                }
+              }
+            }
+            if (t >= far) return null;
           }
         }
-      }
-      if (t >= far) return null;
-
-      final parallelBoundary =
-          (dx.abs() < 1e-12 && lowX != highX) ||
-          (dy.abs() < 1e-12 && lowY != highY) ||
-          (dz.abs() < 1e-12 && lowZ != highZ);
-
-      var stepShift = 0; // 0 => 1-cell step, 2 => 4x4x4 brick skip, 4 => 16^3 chunk skip
-      if (!parallelBoundary) {
-        final chunk = chunkAt(cellX >> 4, cellY >> 4, cellZ >> 4);
-        if (chunk == null) {
-          stepShift = 4;
-        } else if ((lowX >> 2) == (highX >> 2) &&
-            (lowY >> 2) == (highY >> 2) &&
-            (lowZ >> 2) == (highZ >> 2) &&
-            !chunk.hasSubchunk((cellX & 15) >> 2, (cellY & 15) >> 2, (cellZ & 15) >> 2)) {
-          stepShift = 2;
+      } else {
+        for (var x = lowX; x <= highX; x++) {
+          for (var y = lowY; y <= highY; y++) {
+            for (var z = lowZ; z <= highZ; z++) {
+              if (containsXYZ(x, y, z)) return t;
+            }
+          }
         }
+        if (t >= far) return null;
       }
 
       var next = double.infinity;
-      if (dx.abs() >= 1e-12) {
-        final boundary = stepShift == 0
-            ? cellX + (dx > 0 ? 1 : 0)
-            : (((cellX >> stepShift) << stepShift) + (dx > 0 ? (1 << stepShift) : 0)).clamp(0, width);
-        next = math.min(next, (boundary - ox) / dx);
-      }
-      if (dy.abs() >= 1e-12) {
-        final boundary = stepShift == 0
-            ? cellY + (dy > 0 ? 1 : 0)
-            : (((cellY >> stepShift) << stepShift) + (dy > 0 ? (1 << stepShift) : 0)).clamp(0, height);
-        next = math.min(next, (boundary - oy) / dy);
-      }
-      if (dz.abs() >= 1e-12) {
-        final boundary = stepShift == 0
-            ? cellZ + (dz > 0 ? 1 : 0)
-            : (((cellZ >> stepShift) << stepShift) + (dz > 0 ? (1 << stepShift) : 0)).clamp(0, depth);
-        next = math.min(next, (boundary - oz) / dz);
+      if (stepShift == 0) {
+        if (activeX) next = math.min(next, (cellX + posX - ox) * invDx);
+        if (activeY) next = math.min(next, (cellY + posY - oy) * invDy);
+        if (activeZ) next = math.min(next, (cellZ + posZ - oz) * invDz);
+      } else {
+        final step = 1 << stepShift;
+        if (activeX) {
+          final boundary = (((cellX >> stepShift) << stepShift) + (posX != 0 ? step : 0)).clamp(0, width);
+          next = math.min(next, (boundary - ox) * invDx);
+        }
+        if (activeY) {
+          final boundary = (((cellY >> stepShift) << stepShift) + (posY != 0 ? step : 0)).clamp(0, height);
+          next = math.min(next, (boundary - oy) * invDy);
+        }
+        if (activeZ) {
+          final boundary = (((cellZ >> stepShift) << stepShift) + (posZ != 0 ? step : 0)).clamp(0, depth);
+          next = math.min(next, (boundary - oz) * invDz);
+        }
       }
       if (!next.isFinite || next <= t) return null;
       t = math.min(next, far);

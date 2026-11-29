@@ -7,26 +7,6 @@ import 'package:voxel_engine/src/spatial/voxel_raycast.dart';
 import 'package:voxel_engine/src/spatial/voxel_shape_raycast.dart';
 import 'package:test/test.dart';
 
-class _NestedRayModel extends VoxelModel {
-  _NestedRayModel() : super(width: 35, height: 2, depth: 1);
-
-  void Function()? onRead;
-  bool _reading = false;
-
-  @override
-  int colorAt(int x, int y, int z) {
-    if (!_reading && onRead != null) {
-      _reading = true;
-      try {
-        onRead!();
-      } finally {
-        _reading = false;
-      }
-    }
-    return super.colorAt(x, y, z);
-  }
-}
-
 void main() {
   const rounded = VoxelBlockShape(cubeCornerRadius: 2.5);
   VoxelModel single() => VoxelModel(width: 1, height: 1, depth: 1)..setBlock(0, 0, 0, 0xFFFFFFFF);

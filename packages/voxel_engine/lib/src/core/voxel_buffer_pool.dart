@@ -108,6 +108,19 @@ final class QuarantinedBufferPool<B> {
     }
   }
 
+  /// Evicts every pooled buffer immediately (ignoring [quarantineFrames]) and
+  /// clears pool accounting on teardown.
+  void dispose() {
+    for (final queue in _buckets.values) {
+      for (final entry in queue) {
+        onEvict?.call(entry.buffer);
+      }
+    }
+    _buckets.clear();
+    _pooledBytes = 0;
+    _pooledCount = 0;
+  }
+
   int _bucketFor(int requiredBytes) {
     if (requiredBytes <= minBucketBytes) return minBucketBytes;
     return 1 << (requiredBytes - 1).bitLength;

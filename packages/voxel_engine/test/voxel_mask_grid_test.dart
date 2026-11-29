@@ -169,4 +169,81 @@ void main() {
       }
     }
   });
+
+  test('raycast does not skip occupied neighbor chunk when grazing an empty 16^3 chunk boundary', () {
+    final grid = VoxelMaskGrid(
+      width: 32,
+      height: 32,
+      depth: 32,
+      cells: const [(x: 16, y: 5, z: 2)],
+    );
+    final t = grid.raycast(16.0 - 5e-10, 0.5, 2.5, -1e-11, 1.0, 0.0);
+    expect(t, closeTo(4.5, 1e-6));
+  });
+
+  test('large sparse grid (> 4096 chunks) exercises HashMap fallback for chunkAt, containsXYZ, and raycast', () {
+    final random = math.Random(9137);
+    final cells = <VoxelCell>{
+      const (x: 16, y: 5, z: 2),
+      const (x: 319, y: 319, z: 319),
+    };
+    for (var i = 0; i < 60; i++) {
+      cells.add((x: random.nextInt(320), y: random.nextInt(320), z: random.nextInt(320)));
+    }
+    final grid = VoxelMaskGrid(width: 320, height: 320, depth: 320, cells: cells);
+
+    expect(grid.chunkAt(1, 0, 0), isNotNull);
+    expect(grid.chunkAt(19, 19, 19), isNotNull);
+    expect(grid.chunkAt(0, 0, 0), isNull);
+    expect(grid.chunkAt(-1, 0, 0), isNull);
+    expect(grid.chunkAt(20, 0, 0), isNull);
+
+    for (final c in cells) {
+      expect(grid.containsXYZ(c.x, c.y, c.z), isTrue);
+    }
+    expect(grid.containsXYZ(0, 0, 0), isFalse);
+    expect(grid.containsXYZ(320, 0, 0), isFalse);
+
+    // Grazing boundary check on fallback path too.
+    expect(grid.raycast(16.0 - 5e-10, 0.5, 2.5, -1e-11, 1.0, 0.0), closeTo(4.5, 1e-6));
+
+    // Random rays + targeted hit rays against _bruteRaycast.
+    final cellList = cells.toList();
+    for (var ray = 0; ray < 200; ray++) {
+      final List<double> o;
+      final List<double> d;
+      if (ray < 80) {
+        final target = cellList[ray % cellList.length];
+        o = [
+          random.nextDouble() * 324 - 2,
+          random.nextDouble() * 324 - 2,
+          random.nextDouble() * 324 - 2,
+        ];
+        d = [target.x + 0.5 - o[0], target.y + 0.5 - o[1], target.z + 0.5 - o[2]];
+      } else {
+        o = [
+          ray % 4 == 0 ? random.nextInt(321).toDouble() : random.nextDouble() * 328 - 4,
+          ray % 4 == 0 ? random.nextInt(321).toDouble() : random.nextDouble() * 328 - 4,
+          ray % 4 == 0 ? random.nextInt(321).toDouble() : random.nextDouble() * 328 - 4,
+        ];
+        d = [
+          ray % 5 == 0 ? (random.nextInt(3) - 1).toDouble() : random.nextDouble() * 2 - 1,
+          ray % 5 == 0 ? (random.nextInt(3) - 1).toDouble() : random.nextDouble() * 2 - 1,
+          ray % 5 == 0 ? (random.nextInt(3) - 1).toDouble() : random.nextDouble() * 2 - 1,
+        ];
+      }
+      final limit = ray % 7 == 0
+          ? 0.0
+          : ray % 3 == 0
+          ? random.nextDouble() * 150
+          : double.infinity;
+      final expected = _bruteRaycast(grid, o[0], o[1], o[2], d[0], d[1], d[2], limit);
+      final actual = grid.raycast(o[0], o[1], o[2], d[0], d[1], d[2], maxDistance: limit);
+      expect(
+        actual,
+        expected == null ? isNull : closeTo(expected, 1e-6),
+        reason: 'sparse ray=$ray origin=$o dir=$d limit=$limit',
+      );
+    }
+  });
 }

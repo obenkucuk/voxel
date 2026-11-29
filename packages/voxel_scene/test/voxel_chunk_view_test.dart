@@ -62,12 +62,19 @@ void main() {
     expect(view.regionCount, 2);
     expect(view.pendingRegions, 0);
 
+    view.advanceFrame();
     view.remove((x: 2, z: 0));
     view.rebuild((x: 0, z: 0), budgetUsec: 100000);
     expect(view.regionCount, 1);
 
+    // Subsequent rebuild without advanceFrame still succeeds cleanly.
+    view.apply((x: 2, z: 0), mesher.buildPacked(2, 0, [vol, ...ChunkMesher.noNeighbours]));
+    view.rebuild((x: 0, z: 0), budgetUsec: 100000);
+    expect(view.regionCount, 2);
+
     view.dispose();
     expect(view.regionCount, 0);
     expect(view.chunkCount, 0);
+    expect(view.pooledBufferCount, 0);
   });
 }
