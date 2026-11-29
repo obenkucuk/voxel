@@ -17,7 +17,7 @@ part 'voxel_renderer_uploads.dart';
 
 /// Retained scene nodes keep Flutter rebuilds independent of world size.
 /// Storage chunks (16³), mesh regions (32³), and LOD are separate decisions.
-class VoxelRenderer {
+final class VoxelRenderer {
   final int _profileStart = preparationNowMicros();
   int _profileRegionSyncMicros = 0, _profileJobSetupMicros = 0;
   int _profileJobWallMicros = 0, _profileUploadWaitMicros = 0;

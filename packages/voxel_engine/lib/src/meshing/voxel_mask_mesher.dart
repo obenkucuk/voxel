@@ -1,14 +1,11 @@
 import 'dart:typed_data';
 
+import '../core/voxel_bit_ops.dart';
 import '../core/voxel_mask_grid.dart';
 import '../core/voxel_model.dart';
 import 'voxel_mesh_types.dart';
 
-int _ctz32(int bits) => (bits & -bits).toUnsigned(32).bitLength - 1;
-
-int _bitRange32(int start, int count) => count == 32 ? 0xFFFFFFFF : (((1 << count) - 1) << start).toUnsigned(32);
-
-class _MaskScratch {
+final class _MaskScratch {
   // Padded 34x34x34 bit-rows along X, Y, Z.
   // For axis:
   //   axis 0 (+X/-X): u = Y (0..31 bits in row), plane = X (-1..32), v = Z (-1..32)
@@ -83,9 +80,9 @@ List<({ChunkKey region, List<VoxelMeshPart> parts})> meshMaskRegions(
               final halfWord = (ly << 3) | (lz >> 1);
               final row16 = (lz.isEven ? bits[halfWord] : (bits[halfWord] >>> 16)) & 0xFFFF;
               if (row16 == 0) continue;
-              var m = row16 & (_bitRange32(lxMin, lxMax - lxMin + 1));
+              var m = row16 & (bitRange32(lxMin, lxMax - lxMin + 1));
               while (m != 0) {
-                final lx = _ctz32(m);
+                final lx = ctz32(m);
                 m &= m - 1;
                 final px = offX + lx; // -1..32
                 // Axis 0 (normal=X, u=Y, v=Z): valid when py in 0..31 && pz in 0..31.
@@ -162,11 +159,11 @@ List<({ChunkKey region, List<VoxelMeshPart> parts})> meshMaskRegions(
           for (var j = 0; j < nv; j++) {
             while (rows[j] != 0) {
               final rowBits = rows[j];
-              final i = _ctz32(rowBits);
+              final i = ctz32(rowBits);
               final shifted = rowBits >>> i;
               final inv = (~shifted).toUnsigned(32);
-              final w = inv == 0 ? 32 - i : _ctz32(inv);
-              final bitMask = _bitRange32(i, w);
+              final w = inv == 0 ? 32 - i : ctz32(inv);
+              final bitMask = bitRange32(i, w);
               var h = 1;
               while (j + h < nv && (rows[j + h] & bitMask) == bitMask) {
                 h++;
@@ -287,10 +284,10 @@ List<VoxelMaskFace> greedyMaskFaces(VoxelMaskGrid grid) {
           for (var j = 0; j < 16; j++) {
             while (rowMasks[j] != 0) {
               final rowBits = rowMasks[j];
-              final i = _ctz32(rowBits);
+              final i = ctz32(rowBits);
               final shifted = rowBits >>> i;
               final inv = (~shifted).toUnsigned(16);
-              final w = inv == 0 ? 16 - i : _ctz32(inv);
+              final w = inv == 0 ? 16 - i : ctz32(inv);
               final bitMask = ((1 << w) - 1) << i;
               var h = 1;
               while (j + h < 16 && (rowMasks[j + h] & bitMask) == bitMask) {

@@ -30,28 +30,38 @@ abstract final class VoxelRaycast {
     var tmx = _distToBoundary(origin.x, direction.x, bx);
     var tmy = _distToBoundary(origin.y, direction.y, by);
     var tmz = _distToBoundary(origin.z, direction.z, bz);
-    var normal = IVec3.zero;
+    var normalAxis = -1;
+    var normalSign = 0;
     var travelled = 0.0;
     while (travelled <= reachDist) {
       final id = q.getBlockXYZ(bx, by, bz);
       if (id != VoxelBlockTable.air && !q.table.isLiquid(id)) {
+        final normal = switch (normalAxis) {
+          0 => normalSign > 0 ? IVec3.right : IVec3.left,
+          1 => normalSign > 0 ? IVec3.up : IVec3.down,
+          2 => normalSign > 0 ? IVec3.back : IVec3.forward,
+          _ => IVec3.zero,
+        };
         return RayHit(IVec3(bx, by, bz), normal, travelled);
       }
       if (tmx < tmy && tmx < tmz) {
         bx += sx;
         travelled = tmx;
         tmx += tdx;
-        normal = IVec3(-sx, 0, 0);
+        normalAxis = 0;
+        normalSign = -sx;
       } else if (tmy < tmz) {
         by += sy;
         travelled = tmy;
         tmy += tdy;
-        normal = IVec3(0, -sy, 0);
+        normalAxis = 1;
+        normalSign = -sy;
       } else {
         bz += sz;
         travelled = tmz;
         tmz += tdz;
-        normal = IVec3(0, 0, -sz);
+        normalAxis = 2;
+        normalSign = -sz;
       }
     }
     return null;
@@ -59,31 +69,31 @@ abstract final class VoxelRaycast {
 
   /// First liquid cell along the ray, stopping at solid blocks, or `null`.
   static IVec3? liquid(VoxelQuery q, Vector3 origin, Vector3 direction, double reachDist) {
-    var block = IVec3.floor(origin);
+    var bx = origin.x.floor(), by = origin.y.floor(), bz = origin.z.floor();
     final stepX = direction.x > 0 ? 1 : -1;
     final stepY = direction.y > 0 ? 1 : -1;
     final stepZ = direction.z > 0 ? 1 : -1;
     final tdx = direction.x == 0 ? double.infinity : (1.0 / direction.x).abs();
     final tdy = direction.y == 0 ? double.infinity : (1.0 / direction.y).abs();
     final tdz = direction.z == 0 ? double.infinity : (1.0 / direction.z).abs();
-    var tmx = _distToBoundary(origin.x, direction.x, block.x);
-    var tmy = _distToBoundary(origin.y, direction.y, block.y);
-    var tmz = _distToBoundary(origin.z, direction.z, block.z);
+    var tmx = _distToBoundary(origin.x, direction.x, bx);
+    var tmy = _distToBoundary(origin.y, direction.y, by);
+    var tmz = _distToBoundary(origin.z, direction.z, bz);
     var travelled = 0.0;
     while (travelled <= reachDist) {
-      final id = q.getBlockXYZ(block.x, block.y, block.z);
-      if (q.table.isLiquid(id)) return block;
+      final id = q.getBlockXYZ(bx, by, bz);
+      if (q.table.isLiquid(id)) return IVec3(bx, by, bz);
       if (id != VoxelBlockTable.air && q.table.isSolid(id)) return null;
       if (tmx < tmy && tmx < tmz) {
-        block = block + IVec3(stepX, 0, 0);
+        bx += stepX;
         travelled = tmx;
         tmx += tdx;
       } else if (tmy < tmz) {
-        block = block + IVec3(0, stepY, 0);
+        by += stepY;
         travelled = tmy;
         tmy += tdy;
       } else {
-        block = block + IVec3(0, 0, stepZ);
+        bz += stepZ;
         travelled = tmz;
         tmz += tdz;
       }

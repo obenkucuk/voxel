@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:vector_math/vector_math.dart' as vm;
 
@@ -8,11 +9,13 @@ import 'rounded_box_template.dart';
 /// Facet directions do not depend on a positive radius, so derive them once.
 final roundedBoxSurface = RoundedBoxSurface._();
 
-class RoundedBoxSurface {
-  RoundedBoxSurface._() {
+final class RoundedBoxSurface {
+  factory RoundedBoxSurface._() {
     final vertices = roundedBoxTemplate.vertices;
     final indices = roundedBoxTemplate.indices;
-    final facets = <_Facet>[];
+    final normals = <vm.Vector3>[];
+    final anchors = <double>[];
+    final radii = <double>[];
     vm.Vector3 read(int index) => vm.Vector3(vertices[index], vertices[index + 1], vertices[index + 2]);
     for (var i = 0; i < indices.length; i += 3) {
       final aIndex = indices[i] * 6;
@@ -24,20 +27,52 @@ class RoundedBoxSurface {
       final c = (read(cIndex) + read(cIndex + 3)) * .25;
       final normal = (b - a).cross(c - a)..normalize();
       if (normal.dot(outward) < 0) normal.negate();
-      final facet = _Facet(normal, normal.dot(anchor), normal.dot(outward));
-      if (!facets.any(
-        (old) =>
-            (old.normal - normal).length2 < 1e-12 &&
-            (old.anchor - facet.anchor).abs() < 1e-6 &&
-            (old.radius - facet.radius).abs() < 1e-6,
-      )) {
-        facets.add(facet);
+      final anchorDot = normal.dot(anchor);
+      final radiusDot = normal.dot(outward);
+      var duplicate = false;
+      for (var j = 0; j < normals.length; j++) {
+        if ((normals[j] - normal).length2 < 1e-12 &&
+            (anchors[j] - anchorDot).abs() < 1e-6 &&
+            (radii[j] - radiusDot).abs() < 1e-6) {
+          duplicate = true;
+          break;
+        }
+      }
+      if (!duplicate) {
+        normals.add(normal);
+        anchors.add(anchorDot);
+        radii.add(radiusDot);
       }
     }
-    _facets = List.unmodifiable(facets);
+    final count = normals.length;
+    final data = Float64List(count * 5);
+    final axes = Int8List(count * 2);
+    for (var i = 0; i < count; i++) {
+      final n = normals[i];
+      final base = i * 5;
+      data[base] = n.x;
+      data[base + 1] = n.y;
+      data[base + 2] = n.z;
+      data[base + 3] = anchors[i];
+      data[base + 4] = radii[i];
+      var majorAxis = 0;
+      if (n.y.abs() > n.x.abs()) majorAxis = 1;
+      if (n.z.abs() > (majorAxis == 0 ? n.x.abs() : n.y.abs())) majorAxis = 2;
+      final majorVal = majorAxis == 0 ? n.x : (majorAxis == 1 ? n.y : n.z);
+      axes[i * 2] = majorAxis;
+      axes[i * 2 + 1] = majorVal < 0 ? -1 : 1;
+    }
+    return RoundedBoxSurface._raw(data, axes, count);
   }
 
-  late final List<_Facet> _facets;
+  const RoundedBoxSurface._raw(this._facetData, this._facetAxes, this._facetCount);
+
+  /// Contiguous `[nx, ny, nz, anchorDot, radiusDot]` per facet (zero pointer chasing).
+  final Float64List _facetData;
+
+  /// Precomputed `[majorAxis, majorSign]` per facet.
+  final Int8List _facetAxes;
+  final int _facetCount;
 
   /// Origin uses cube-local [0,1] coordinates. Distances parameterize the
   /// original direction, matching DDA and its maxDistance bound.
@@ -105,10 +140,14 @@ class RoundedBoxSurface {
         }
       }
     }
-    for (final facet in _facets) {
-      final n = facet.normal;
-      final denominator = n.x * dx + n.y * dy + n.z * dz;
-      final remaining = facet.offset(radius) - n.x * ox - n.y * oy - n.z * oz;
+    final data = _facetData;
+    final axes = _facetAxes;
+    final halfCore = .5 - radius;
+    for (var i = 0, base = 0; i < _facetCount; i++, base += 5) {
+      final nx = data[base], ny = data[base + 1], nz = data[base + 2];
+      final denominator = nx * dx + ny * dy + nz * dz;
+      final offset = data[base + 3] * halfCore + data[base + 4] * radius;
+      final remaining = offset - nx * ox - ny * oy - nz * oz;
       if (denominator.abs() < 1e-12) {
         if (remaining < 0) return null;
         continue;
@@ -117,11 +156,8 @@ class RoundedBoxSurface {
       if (denominator < 0) {
         if (crossing >= enter) {
           enter = crossing;
-          normalAxis = 0;
-          for (var axis = 1; axis < 3; axis++) {
-            if (n[axis].abs() > n[normalAxis].abs()) normalAxis = axis;
-          }
-          normalSign = n[normalAxis] < 0 ? -1 : 1;
+          normalAxis = axes[i * 2];
+          normalSign = axes[i * 2 + 1];
         }
       } else {
         exit = math.min(exit, crossing);
@@ -142,20 +178,18 @@ class RoundedBoxSurface {
     );
     final direction = sample - core
       ..normalize();
+    final dx = direction.x, dy = direction.y, dz = direction.z;
+    final cx = core.x, cy = core.y, cz = core.z;
+    final data = _facetData;
     var distance = double.infinity;
-    for (final facet in _facets) {
-      final denominator = facet.normal.dot(direction);
+    for (var i = 0, base = 0; i < _facetCount; i++, base += 5) {
+      final nx = data[base], ny = data[base + 1], nz = data[base + 2];
+      final denominator = nx * dx + ny * dy + nz * dz;
       if (denominator > 1e-12) {
-        distance = math.min(distance, (facet.offset(radius) - facet.normal.dot(core)) / denominator);
+        final offset = data[base + 3] * halfCore + data[base + 4] * radius;
+        distance = math.min(distance, (offset - (nx * cx + ny * cy + nz * cz)) / denominator);
       }
     }
     return core + direction * (distance + .00001);
   }
-}
-
-class _Facet {
-  const _Facet(this.normal, this.anchor, this.radius);
-  final vm.Vector3 normal;
-  final double anchor, radius;
-  double offset(double r) => anchor * (.5 - r) + radius * r;
 }

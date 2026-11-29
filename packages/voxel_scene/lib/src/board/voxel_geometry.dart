@@ -161,7 +161,7 @@ typedef _ShaderSlots = ({Object frameInfo, Object transform});
 /// Like the engine's billboard geometry, the batch owns an instance stream
 /// and receives its model matrix as a uniform. This avoids a Matrix4 object
 /// and 80-byte transform/color record for every individual block.
-class _VoxelBatch extends Geometry {
+final class _VoxelBatch extends Geometry {
   _VoxelBatch(this.count, this.kind, this.radius, this._lease);
   static final _uniformSlots = Expando<_ShaderSlots>('voxelUniformSlots');
   static _ShaderSlots _slotsFor(gpu.Shader shader) => _uniformSlots[shader] ??= (

@@ -5,11 +5,25 @@ const voxelChunkVolume = 4096;
 
 /// Zero-cost wrapper for a packed 12-bit chunk-local cell index (`0..4095`).
 extension type const VoxelLocalIndex(int raw) {
+  @pragma('vm:prefer-inline')
+  @pragma('dart2js:tryInline')
+  @pragma('wasm:prefer-inline')
   factory VoxelLocalIndex.fromCoords(int x, int y, int z) =>
       VoxelLocalIndex((x & 15) | ((z & 15) << 4) | ((y & 15) << 8));
 
+  @pragma('vm:prefer-inline')
+  @pragma('dart2js:tryInline')
+  @pragma('wasm:prefer-inline')
   int get x => raw & 15;
+
+  @pragma('vm:prefer-inline')
+  @pragma('dart2js:tryInline')
+  @pragma('wasm:prefer-inline')
   int get y => raw >> 8;
+
+  @pragma('vm:prefer-inline')
+  @pragma('dart2js:tryInline')
+  @pragma('wasm:prefer-inline')
   int get z => (raw >> 4) & 15;
 }
 
@@ -17,7 +31,7 @@ enum VoxelStorageMode { empty, uniform, sparse, palette, direct }
 
 /// Immutable normalized ARGB palette for byte-indexed imports. Index zero is
 /// empty; transparent entries are skipped and other entries become opaque.
-class VoxelPalette {
+final class VoxelPalette {
   factory VoxelPalette(List<int> source) {
     if (source.isEmpty || source.length > 256) {
       throw ArgumentError('Indexed palettes require 1 to 256 entries.');
@@ -63,7 +77,7 @@ abstract interface class VoxelChunkReader {
 
 /// Mutable source storage. Palette reference counts reclaim unused slots in
 /// O(1), so repainting one cell cannot grow the palette indefinitely.
-class VoxelChunk implements VoxelChunkReader {
+final class VoxelChunk implements VoxelChunkReader {
   Map<int, int>? _sparse = {};
   Uint8List? _indices;
   Uint32List? _direct;
@@ -332,6 +346,9 @@ class VoxelChunk implements VoxelChunkReader {
       : VoxelStorageMode.palette;
 
   @override
+  @pragma('vm:prefer-inline')
+  @pragma('dart2js:tryInline')
+  @pragma('wasm:prefer-inline')
   bool get isFullySolid => count == voxelChunkVolume;
 
   /// Numeric payload estimate; Dart collection/object overhead is additional.
@@ -342,6 +359,9 @@ class VoxelChunk implements VoxelChunkReader {
       : _direct?.lengthInBytes ?? (_indices!.lengthInBytes + _palette!.length * 4 + _uses!.lengthInBytes);
 
   @override
+  @pragma('vm:prefer-inline')
+  @pragma('dart2js:tryInline')
+  @pragma('wasm:prefer-inline')
   int get(int index) {
     if (_uniform != null) return _uniform!;
     if (_sparse != null) return _sparse![index] ?? 0;

@@ -4,7 +4,7 @@ import 'voxel_chunk.dart';
 
 /// Read-only worker storage. Typed views share the transferred backing buffer;
 /// no mutation maps or palette bookkeeping are retained in the worker.
-class VoxelChunkSnapshot implements VoxelChunkReader {
+final class VoxelChunkSnapshot implements VoxelChunkReader {
   VoxelChunkSnapshot._(this.byteLength);
   final int byteLength;
   int _uniform = 0;
@@ -110,6 +110,9 @@ class VoxelChunkSnapshot implements VoxelChunkReader {
   }
 
   @override
+  @pragma('vm:prefer-inline')
+  @pragma('dart2js:tryInline')
+  @pragma('wasm:prefer-inline')
   int get(int index) {
     if (_sparse != null) return _sparse![index] ?? 0;
     if (_direct != null) return _direct![index];

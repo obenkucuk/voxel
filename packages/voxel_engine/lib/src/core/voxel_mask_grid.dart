@@ -1,12 +1,11 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'voxel_bit_ops.dart';
 import 'voxel_model.dart';
 
 /// A merged exterior rectangle in integer grid boundary coordinates.
 typedef VoxelMaskFace = ({int axis, int sign, int plane, int u, int v, int width, int height});
-
-int _ctz32(int bits) => (bits & -bits).toUnsigned(32).bitLength - 1;
 
 /// Sparse `16³` binary occupancy grid with `4×4×4` subchunk occupancy masks.
 ///
@@ -348,7 +347,7 @@ final class VoxelMaskChunk {
       if (word == 0) continue;
       final base = w << 5;
       while (word != 0) {
-        final bit = _ctz32(word);
+        final bit = ctz32(word);
         final idx = base | bit;
         action(bx + (idx & 15), by + (idx >> 8), bz + ((idx >> 4) & 15));
         word &= word - 1;

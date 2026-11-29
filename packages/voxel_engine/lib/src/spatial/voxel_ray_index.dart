@@ -4,7 +4,7 @@ import 'dart:typed_data';
 import '../core/voxel_model.dart';
 
 /// Geometry-only occupancy hierarchy for skipping empty rounded facade spans.
-class VoxelRayIndex {
+final class VoxelRayIndex {
   VoxelRayIndex(this.model);
 
   static const _maxFlatChunks = 4096;
@@ -141,7 +141,7 @@ void _collapse(Uint32List bits, int source, int side, int target) {
   }
 }
 
-class _ChunkMask {
+final class _ChunkMask {
   _ChunkMask(this.source, this.revision, this.bits);
   final VoxelChunkReader source;
   final int revision;
@@ -169,12 +169,15 @@ class _ChunkMask {
   }
 }
 
-class VoxelRayCursor {
+final class VoxelRayCursor {
   VoxelRayCursor._(this._index);
   final VoxelRayIndex _index;
   int _chunkX = -1, _chunkY = -1, _chunkZ = -1;
   _ChunkMask? _mask;
 
+  @pragma('vm:prefer-inline')
+  @pragma('dart2js:tryInline')
+  @pragma('wasm:prefer-inline')
   _ChunkMask? _chunkAt(int x, int y, int z) {
     final cx = x >> 4, cy = y >> 4, cz = z >> 4;
     if (_chunkX != cx || _chunkY != cy || _chunkZ != cz) {

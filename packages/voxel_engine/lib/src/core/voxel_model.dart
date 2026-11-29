@@ -19,13 +19,34 @@ extension type const PackedChunkKey(int raw) {
   static const _stride = 131072; // 1 << 17
   static const _strideSq = _stride * _stride;
 
+  @pragma('vm:prefer-inline')
+  @pragma('dart2js:tryInline')
+  @pragma('wasm:prefer-inline')
   factory PackedChunkKey.fromCoords(int cx, int cy, int cz) => PackedChunkKey(cx + (cy + cz * _stride) * _stride);
 
+  @pragma('vm:prefer-inline')
+  @pragma('dart2js:tryInline')
+  @pragma('wasm:prefer-inline')
   factory PackedChunkKey.fromKey(ChunkKey key) => PackedChunkKey.fromCoords(key.x, key.y, key.z);
 
+  @pragma('vm:prefer-inline')
+  @pragma('dart2js:tryInline')
+  @pragma('wasm:prefer-inline')
   int get x => raw % _stride;
+
+  @pragma('vm:prefer-inline')
+  @pragma('dart2js:tryInline')
+  @pragma('wasm:prefer-inline')
   int get y => (raw ~/ _stride) % _stride;
+
+  @pragma('vm:prefer-inline')
+  @pragma('dart2js:tryInline')
+  @pragma('wasm:prefer-inline')
   int get z => raw ~/ _strideSq;
+
+  @pragma('vm:prefer-inline')
+  @pragma('dart2js:tryInline')
+  @pragma('wasm:prefer-inline')
   ChunkKey get toChunkKey => (x: x, y: y, z: z);
 }
 
@@ -92,12 +113,12 @@ class VoxelModel implements VoxelGridReader {
         throw const FormatException('Invalid compiled chunk revision.');
       }
       if ((key.x + 1) * 16 > width || (key.y + 1) * 16 > height || (key.z + 1) * 16 > depth) {
-        for (final cell in chunk.entries) {
-          final local = VoxelLocalIndex(cell.index);
+        chunk.forEachOccupied((index, _) {
+          final local = VoxelLocalIndex(index);
           if (key.x * 16 + local.x >= width || key.y * 16 + local.y >= height || key.z * 16 + local.z >= depth) {
             throw const FormatException('Compiled voxel outside model bounds.');
           }
-        }
+        });
       }
       chunk.revision = entry.revision;
       result._chunks[packed] = chunk;
@@ -282,6 +303,9 @@ class VoxelModel implements VoxelGridReader {
     return chunk;
   }
 
+  @pragma('vm:prefer-inline')
+  @pragma('dart2js:tryInline')
+  @pragma('wasm:prefer-inline')
   VoxelChunk? _chunkAtCoords(int cx, int cy, int cz) {
     final flat = _flatChunks;
     if (flat != null) {
@@ -337,11 +361,21 @@ class VoxelModel implements VoxelGridReader {
     }
   }
 
+  @pragma('vm:prefer-inline')
+  @pragma('dart2js:tryInline')
+  @pragma('wasm:prefer-inline')
   bool contains(int x, int y, int z) => x >= 0 && x < width && y >= 0 && y < height && z >= 0 && z < depth;
 
   static ChunkKey chunkOf(int x, int y, int z) => (x: x >> 4, y: y >> 4, z: z >> 4);
+
+  @pragma('vm:prefer-inline')
+  @pragma('dart2js:tryInline')
+  @pragma('wasm:prefer-inline')
   static int localIndex(int x, int y, int z) => (x & 15) | ((z & 15) << 4) | ((y & 15) << 8);
 
+  @pragma('vm:prefer-inline')
+  @pragma('dart2js:tryInline')
+  @pragma('wasm:prefer-inline')
   int colorAt(int x, int y, int z) {
     if (!contains(x, y, z)) return 0;
     return _chunkAtCoords(x >> 4, y >> 4, z >> 4)?.get(localIndex(x, y, z)) ?? 0;

@@ -158,6 +158,8 @@ final class VoxelShapeBvh {
   }
 
   @pragma('vm:prefer-inline')
+  @pragma('dart2js:tryInline')
+  @pragma('wasm:prefer-inline')
   bool _hitsNode(int node, double ox, double oy, double oz, double invDx, double invDy, double invDz) {
     final b = node * 6;
     var near = 0.0, far = 1.0 - 1e-6;

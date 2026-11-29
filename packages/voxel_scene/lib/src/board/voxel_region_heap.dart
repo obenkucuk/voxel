@@ -1,6 +1,6 @@
 part of 'voxel_renderer.dart';
 
-class _Region {
+final class _Region {
   _Region(this.key) : packedKey = PackedChunkKey.fromKey(key).raw;
   final ChunkKey key;
   final int packedKey;
@@ -16,7 +16,7 @@ class _Region {
   Node? node;
 }
 
-class _Upload {
+final class _Upload {
   _Upload(this.region, this.revision, this.step, this.parts, this.bytes, this.queuedAt);
   final int queuedAt;
   int lastYield = 0;
@@ -31,7 +31,7 @@ class _Upload {
 
 /// Indexed binary min-heap: O(log R) enqueue/update/pop, O(R) heapify.
 /// One queue entry per region prevents stale edit requests growing unbounded.
-class _RegionHeap {
+final class _RegionHeap {
   final List<_Region> _items = [];
   bool get isEmpty => _items.isEmpty;
   void clear() {

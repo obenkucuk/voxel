@@ -5,7 +5,7 @@ import '../core/voxel_model.dart';
 const voxelRegionSize = 32;
 const maxQuadsPerPart = 32768;
 
-class VoxelMeshJob {
+final class VoxelMeshJob {
   VoxelMeshJob({
     required this.region,
     required this.chunks,
@@ -65,6 +65,9 @@ class VoxelMeshJob {
     return true;
   }
 
+  @pragma('vm:prefer-inline')
+  @pragma('dart2js:tryInline')
+  @pragma('wasm:prefer-inline')
   VoxelChunkReader? chunkAt(int cx, int cy, int cz) {
     final grid = _neighborhood;
     if (grid != null) {
@@ -79,6 +82,9 @@ class VoxelMeshJob {
     return chunks[(x: cx, y: cy, z: cz)];
   }
 
+  @pragma('vm:prefer-inline')
+  @pragma('dart2js:tryInline')
+  @pragma('wasm:prefer-inline')
   int colorAt(int x, int y, int z) {
     if (x < 0 || y < 0 || z < 0 || x >= width || y >= height || z >= depth) {
       return 0;

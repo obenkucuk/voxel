@@ -1,8 +1,5 @@
 part of 'voxel_mesher.dart';
 
-/// Bitmask for [count] consecutive bits (`1..32`) starting at [start] (`0..31`).
-int _bitRange32(int start, int count) => count == 32 ? 0xffffffff : (((1 << count) - 1) << start).toUnsigned(32);
-
 /// Direct 32³ single-32-bit-word binary greedy mesher for sharp regions.
 /// Emits shader-compatible subcell coordinates at pitch 1.
 List<VoxelMeshPart> _meshDirectSharpFaces(VoxelMeshJob job, _CompositeScratch scratch) {
@@ -41,7 +38,7 @@ List<VoxelMeshPart> _meshDirectSharpFaces(VoxelMeshJob job, _CompositeScratch sc
           rows[j] = bits;
           filled |= bits;
           while (bits != 0) {
-            final i = _ctz32(bits);
+            final i = ctz32(bits);
             mask[row + i] = blocks[source + i * duStride];
             bits &= bits - 1;
           }
@@ -52,16 +49,16 @@ List<VoxelMeshPart> _meshDirectSharpFaces(VoxelMeshJob job, _CompositeScratch sc
           final rowBase = j * voxelRegionSize;
           while (rows[j] != 0) {
             final rowBits = rows[j];
-            final i = _ctz32(rowBits);
+            final i = ctz32(rowBits);
             final color = mask[rowBase + i];
             final shifted = rowBits >>> i;
             final inv = (~shifted).toUnsigned(32);
-            final maxW = inv == 0 ? 32 - i : _ctz32(inv);
+            final maxW = inv == 0 ? 32 - i : ctz32(inv);
             var w = 1;
             while (w < maxW && mask[rowBase + i + w] == color) {
               w++;
             }
-            final bitMask = _bitRange32(i, w);
+            final bitMask = bitRange32(i, w);
             var h = 1;
             height:
             while (j + h < nv) {

@@ -184,6 +184,8 @@ final class VoxelAnalyticalShape {
   Float64List? get compoundPartCoords => _boxes;
 
   @pragma('vm:prefer-inline')
+  @pragma('dart2js:tryInline')
+  @pragma('wasm:prefer-inline')
   static (double, double)? _slabInterval(
     double minX,
     double minY,

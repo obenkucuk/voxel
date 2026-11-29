@@ -1,6 +1,6 @@
 part of 'voxel_mesher.dart';
 
-class _MeshWriter {
+final class _MeshWriter {
   _MeshWriter(this.renderColors, {required this.kind, this._initialCapacity = 256});
 
   final Map<int, int> renderColors;
@@ -10,6 +10,9 @@ class _MeshWriter {
   int _capacity = 0, _count = 0;
   Float32List _records = Float32List(0);
 
+  @pragma('vm:prefer-inline')
+  @pragma('dart2js:tryInline')
+  @pragma('wasm:prefer-inline')
   void _ensureCapacity() {
     if (_count == maxQuadsPerPart) _flush();
     if (_count == _capacity) {
@@ -22,6 +25,9 @@ class _MeshWriter {
   // All mesh kinds use the same three-float record and bounded part size.
   // Write directly into the eventual output buffer instead of staging boxed
   // doubles and copying each part through an intermediate sublist.
+  @pragma('vm:prefer-inline')
+  @pragma('dart2js:tryInline')
+  @pragma('wasm:prefer-inline')
   void record(int position, int geometry, int color) {
     _ensureCapacity();
     final base = _count * 3;
@@ -46,6 +52,9 @@ class _MeshWriter {
     }
   }
 
+  @pragma('vm:prefer-inline')
+  @pragma('dart2js:tryInline')
+  @pragma('wasm:prefer-inline')
   void quad(int axis, int sign, int plane, int u, int v, int du, int dv, int color) {
     final face = axis * 2 + (sign > 0 ? 0 : 1);
     final position = switch (axis) {

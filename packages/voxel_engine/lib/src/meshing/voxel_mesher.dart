@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:collection/collection.dart';
 
+import '../core/voxel_bit_ops.dart';
 import '../core/voxel_model.dart';
 import 'voxel_mesh_types.dart';
 export 'voxel_mesh_types.dart';
@@ -11,8 +12,6 @@ part 'voxel_greedy_mesher.dart';
 part 'voxel_mesher_scratch.dart';
 part 'voxel_mesher_writer.dart';
 part 'voxel_rounded_mesher.dart';
-
-int _ctz32(int bits) => (bits & -bits).toUnsigned(32).bitLength - 1;
 
 final _statelessScratch = _CompositeScratch();
 
@@ -42,12 +41,12 @@ List<VoxelMeshPart> _meshRegionWithScratch(VoxelMeshJob job, _CompositeScratch s
 /// Worker-owned, bounded reuse for frequently edited regions at supported detail levels.
 /// Actual source/halo values are compared, so skipped jobs, replacements and
 /// unknown edits cannot leave stale geometry. Output buffers never alias cache.
-class VoxelMesher {
+final class VoxelMesher {
   VoxelMesher({this.maxCachedBytes = 8 * 1024 * 1024, this.maxCachedRegions = 8});
   final int maxCachedBytes, maxCachedRegions;
   final _scratch = _CompositeScratch();
-  final LinkedHashMap<ChunkKey, _RegionMeshCache> _cache = LinkedHashMap();
-  final LinkedHashSet<ChunkKey> _recent = LinkedHashSet();
+  final LinkedHashMap<int, _RegionMeshCache> _cache = LinkedHashMap();
+  final LinkedHashSet<int> _recent = LinkedHashSet();
   int _bytes = 0, _full = 0, _incremental = 0, _slices = 0;
 
   Map<String, int> get measurementStats => {
@@ -59,16 +58,17 @@ class VoxelMesher {
   };
 
   List<VoxelMeshPart> mesh(VoxelMeshJob job) {
-    var entry = _cache.remove(job.region);
+    final regionKey = PackedChunkKey.fromKey(job.region).raw;
+    var entry = _cache.remove(regionKey);
     if (entry != null) _bytes -= entry.bytes;
     final supported = job.step == 1 && job.rounded;
     if (!supported || maxCachedRegions <= 0 || maxCachedBytes <= 0) {
-      _recent.remove(job.region);
+      _recent.remove(regionKey);
       _full++;
       return _meshRegionWithScratch(job, _scratch);
     }
-    final seen = _recent.remove(job.region);
-    _recent.add(job.region);
+    final seen = _recent.remove(regionKey);
+    _recent.add(regionKey);
     while (_recent.length > 64) {
       _recent.remove(_recent.first);
     }
@@ -95,7 +95,7 @@ class VoxelMesher {
     entry.valid = true;
     final bytes = entry.bytes;
     if (bytes <= maxCachedBytes) {
-      _cache[job.region] = entry;
+      _cache[regionKey] = entry;
       _bytes += bytes;
       while (_cache.length > maxCachedRegions || _bytes > maxCachedBytes) {
         final first = _cache.keys.first;
@@ -112,7 +112,7 @@ class VoxelMesher {
   }
 }
 
-class _RegionMeshCache {
+final class _RegionMeshCache {
   _RegionMeshCache(VoxelMeshJob job)
     : width = job.width,
       height = job.height,

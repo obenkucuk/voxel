@@ -178,7 +178,7 @@ VoxelHit? _raycastShape(
       return null;
     }
     final emptySpan = cursor?.emptySpan(x, y, z);
-    final skipSize = emptySpan ?? (!model.hasChunk(VoxelModel.chunkOf(x, y, z)) ? 16 : 0);
+    final skipSize = emptySpan ?? (!model.hasChunkAt(x >> 4, y >> 4, z >> 4) ? 16 : 0);
     var nextAxis = -1;
     var next = double.infinity;
     final size = skipSize > 0 ? skipSize : 1;

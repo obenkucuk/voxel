@@ -1,6 +1,6 @@
 part of 'voxel_mesher.dart';
 
-class _CompositeScratch {
+final class _CompositeScratch {
   static const b = voxelRegionSize + 2;
   final _blocks = Uint32List(b * b * b);
   final faceMask = Uint32List(voxelRegionSize * voxelRegionSize * 4);
@@ -70,7 +70,7 @@ class _CompositeScratch {
           }
           var bits = ox;
           while (bits != 0) {
-            final x = _ctz32(bits) + 1;
+            final x = ctz32(bits) + 1;
             if (yBit != 0) directOccupiedY[z * b + x] |= yBit;
             if (zBit != 0) directOccupiedZ[x * b + y] |= zBit;
             bits &= bits - 1;
@@ -113,7 +113,7 @@ class _CompositeScratch {
               final sz = z * step + dz;
               final occupied = _rowBits[sz + sy * voxelRegionSize] & xMask;
               if (occupied == 0) continue;
-              final firstX = _ctz32(occupied);
+              final firstX = ctz32(occupied);
               color = _blocks[firstX + 1 + (sz + 1) * b + (sy + 1) * b * b];
             }
           }
@@ -236,7 +236,7 @@ class _CompositeScratch {
                 runMask = (occ.cells[localRow >> 5] >>> ((localRow & 31) + localX)) & ((1 << length) - 1);
                 var bits = runMask;
                 while (bits != 0) {
-                  final i = _ctz32(bits);
+                  final i = ctz32(bits);
                   _blocks[row + x + 1 + i] = chunk.get(source + i);
                   bits &= bits - 1;
                 }

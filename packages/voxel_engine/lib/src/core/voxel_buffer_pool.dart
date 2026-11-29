@@ -55,7 +55,8 @@ final class QuarantinedBufferPool<B> {
     final targetBucket = _bucketFor(requiredBytes);
     // Check exact bucket first, then one bucket up so a region shrinking after
     // cube removals immediately recycles its own previous buffer.
-    for (final candidateBucket in [targetBucket, targetBucket << 1]) {
+    for (var attempt = 0; attempt < 2; attempt++) {
+      final candidateBucket = attempt == 0 ? targetBucket : targetBucket << 1;
       final queue = _buckets[candidateBucket];
       if (queue == null || queue.isEmpty) continue;
       // Entries are appended monotonically by _frame, so the head is always oldest.

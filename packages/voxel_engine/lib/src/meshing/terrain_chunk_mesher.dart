@@ -8,11 +8,19 @@ import '../core/voxel_block_table.dart';
 import '../core/voxel_render_shape.dart';
 import 'terrain_quad_record.dart';
 
+@pragma('vm:prefer-inline')
+@pragma('dart2js:tryInline')
+@pragma('wasm:prefer-inline')
+int _axis3(int axis, int x, int y, int z) => axis == 0 ? x : (axis == 1 ? y : z);
+
 /// Growable uint32 buffer reused across chunk builds on a worker isolate.
 final class _U32 {
   Uint32List _d = Uint32List(4096 * 3);
   int length = 0;
 
+  @pragma('vm:prefer-inline')
+  @pragma('dart2js:tryInline')
+  @pragma('wasm:prefer-inline')
   void addQuad(int w0, int w1, int w2) {
     if (length + 3 > _d.length) {
       final n = Uint32List(_d.length * 2);
@@ -51,7 +59,7 @@ extension VoxelBlockTableMesher on VoxelBlockTable {
 ///
 /// Work buffers (`64 × 64 × 128` light & block volume + sentinel walls) are
 /// isolate-local singletons so zero large allocations happen per chunk.
-class ChunkMesher {
+final class ChunkMesher {
   ChunkMesher({
     required this.palette,
     required this.shape,
@@ -654,8 +662,8 @@ class ChunkMesher {
     int? overrideSky,
     int? overrideBlock,
   }) {
-    final uLo = [x0, y0, z0];
-    final uHi = [x1, y1, z1];
+    final uLo0 = x0, uLo1 = y0, uLo2 = z0;
+    final uHi0 = x1, uHi1 = y1, uHi2 = z1;
     _recordYBounds(y + y0 / 16.0, y + y1 / 16.0);
 
     for (var f = 0; f < 6; f++) {
@@ -667,7 +675,7 @@ class ChunkMesher {
       final n = _normalAxis[f];
       final u = _uAxis[f];
       final v = _vAxis[f];
-      final w16 = positive ? uHi[n] : uLo[n];
+      final w16 = positive ? _axis3(n, uHi0, uHi1, uHi2) : _axis3(n, uLo0, uLo1, uLo2);
       final flush = w16 == (positive ? 16 : 0);
 
       var ax = x;
@@ -719,10 +727,10 @@ class ChunkMesher {
         aos[0] = aos[1] = aos[2] = aos[3] = 3;
       }
 
-      final u0 = uLo[u].clamp(0, 15);
-      final v0 = uLo[v].clamp(0, 15);
-      final du = (uHi[u] - u0).clamp(1, 16);
-      final dv = (uHi[v] - v0).clamp(1, 16);
+      final u0 = _axis3(u, uLo0, uLo1, uLo2).clamp(0, 15);
+      final v0 = _axis3(v, uLo0, uLo1, uLo2).clamp(0, 15);
+      final du = (_axis3(u, uHi0, uHi1, uHi2) - u0).clamp(1, 16);
+      final dv = (_axis3(v, uHi0, uHi1, uHi2) - v0).clamp(1, 16);
       final packed = TerrainQuadRecord.packSubBoxFace(
         x: x,
         y: y,
@@ -773,19 +781,17 @@ class ChunkMesher {
     int sideBlock, {
     bool tint = true,
   }) {
-    final uLo = [x0, y0, z0];
-    final uHi = [x1, y1, z1];
     _recordYBounds(y + y0 / 16.0, y + y1 / 16.0);
     for (var f = 0; f < 6; f++) {
       final n = _normalAxis[f];
       final u = _uAxis[f];
       final v = _vAxis[f];
       final positive = (_faceOffsets[f * 3] + _faceOffsets[f * 3 + 1] + _faceOffsets[f * 3 + 2]) > 0;
-      final w16 = positive ? uHi[n] : uLo[n];
-      final u0 = uLo[u].clamp(0, 15);
-      final v0 = uLo[v].clamp(0, 15);
-      final du = (uHi[u] - u0).clamp(1, 16);
-      final dv = (uHi[v] - v0).clamp(1, 16);
+      final w16 = positive ? _axis3(n, x1, y1, z1) : _axis3(n, x0, y0, z0);
+      final u0 = _axis3(u, x0, y0, z0).clamp(0, 15);
+      final v0 = _axis3(v, x0, y0, z0).clamp(0, 15);
+      final du = (_axis3(u, x1, y1, z1) - u0).clamp(1, 16);
+      final dv = (_axis3(v, x1, y1, z1) - v0).clamp(1, 16);
       final packed = TerrainQuadRecord.packSubBoxFace(
         x: x,
         y: y,

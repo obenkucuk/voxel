@@ -203,6 +203,9 @@ abstract final class TerrainQuadRecord {
   static const List<double> aoFactor = [0.50, 0.68, 0.84, 1.0];
 
   /// Packs a Mode 0 greedy cube or liquid quad (`w0, w1, w2`).
+  @pragma('vm:prefer-inline')
+  @pragma('dart2js:tryInline')
+  @pragma('wasm:prefer-inline')
   static ({int w0, int w1, int w2}) packGreedy({
     required int x,
     required int y,
@@ -249,6 +252,9 @@ abstract final class TerrainQuadRecord {
   /// [u0], [v0] are in `0..15`; [du], [dv] in `1..16`; [w16] is the face
   /// coordinate along the normal axis in `-1..30` (`0` = block min edge,
   /// `16` = block max edge).
+  @pragma('vm:prefer-inline')
+  @pragma('dart2js:tryInline')
+  @pragma('wasm:prefer-inline')
   static ({int w0, int w1, int w2}) packSubBoxFace({
     required int x,
     required int y,
@@ -355,6 +361,9 @@ abstract final class TerrainQuadRecord {
     return (w0: w0, w1: w1, w2: w2);
   }
 
+  @pragma('vm:prefer-inline')
+  @pragma('dart2js:tryInline')
+  @pragma('wasm:prefer-inline')
   static int packWord1({
     required int face,
     required int skyLight,
