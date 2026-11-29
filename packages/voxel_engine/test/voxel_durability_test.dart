@@ -73,4 +73,36 @@ void main() {
     model.setBlock(0, 0, 0, red, durability: VoxelModel.maxDurability);
     expect(model.durabilityAt(0, 0, 0), VoxelModel.maxDurability);
   });
+
+  test('durability avoids 17-bit cell overflow past 131071 and rejects oversized axes', () {
+    const highX = 199999;
+    final model = VoxelModel(width: 200000, height: 16, depth: 16);
+    expect(model.setBlock(highX, 3, 5, red, durability: 42), isTrue);
+    // Verify no collision with wrapped 17-bit cell coordinate (199999 & 131071 = 68927).
+    expect(model.setBlock(highX & 131071, 3, 5, blue), isTrue);
+    expect(model.durabilityAt(highX, 3, 5), 42);
+    expect(model.durabilityAt(highX & 131071, 3, 5), 1);
+    expect(model.durabilityOverrides, {(x: highX, y: 3, z: 5): 42});
+
+    expect(model.setDurability(highX, 3, 5, 77), isTrue);
+    expect(model.durabilityAt(highX, 3, 5), 77);
+    expect(model.durabilityOverrides, {(x: highX, y: 3, z: 5): 77});
+
+    final clone = VoxelModel(width: 1, height: 1, depth: 1);
+    clone.copyFrom(model);
+    expect(clone.durabilityAt(highX, 3, 5), 77);
+    expect(clone.durabilityOverrides, {(x: highX, y: 3, z: 5): 77});
+
+    // Shrinking past highX removes the high-X cell and its durability without touching clone.
+    model.resize(width: 199990, height: 16, depth: 16);
+    expect(model.durabilityAt(highX, 3, 5), 0);
+    expect(model.durabilityOverrides, isEmpty);
+    expect(clone.durabilityAt(highX, 3, 5), 77);
+    expect(clone.durabilityOverrides, {(x: highX, y: 3, z: 5): 77});
+
+    expect(() => VoxelModel(width: VoxelModel.maxDimension + 1, height: 1, depth: 1), throwsArgumentError);
+    expect(() => VoxelModel(width: 1, height: VoxelModel.maxDimension + 1, depth: 1), throwsArgumentError);
+    expect(() => VoxelModel(width: 1, height: 1, depth: VoxelModel.maxDimension + 1), throwsArgumentError);
+    expect(() => clone.resize(width: VoxelModel.maxDimension + 1, height: 16, depth: 16), throwsArgumentError);
+  });
 }

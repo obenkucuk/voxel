@@ -151,4 +151,50 @@ void main() {
     expect(view.visibleRegionCount, 2);
     expect(view.culledRegionCount, 1);
   });
+
+  test('VoxelChunkView.updateVisibility keeps off-frustum shadow casters when lightTravel casts into view', () {
+    final table = VoxelBlockTable([
+      const VoxelBlockDef(shape: VoxelShapeKind.cube, solid: false, opaque: false, r: 0, g: 0, b: 0, a: 0),
+      const VoxelBlockDef(shape: VoxelShapeKind.cube, solid: true, opaque: true, r: 0.5, g: 0.5, b: 0.5),
+    ]);
+    final mesher = table.mesher(lighting: false);
+    final openVol = Uint8List(ChunkSize.volume)..[ChunkSize.index(2, 36, 2)] = 1;
+
+    final view = VoxelChunkView(regionChunks: 1);
+    addTearDown(view.dispose);
+
+    // Camera at (8, 28, 8) looking straight down +X toward (40, 28, 8).
+    // (0, 0) & (1, 0) are inside the frustum; (1, -1) (-Z side) and (1, 1) (+Z side) are outside.
+    for (final pos in const [(x: 0, z: 0), (x: 1, z: 0), (x: 1, z: -1), (x: 1, z: 1)]) {
+      view.apply(pos, mesher.buildPacked(pos.x, pos.z, [openVol, ...ChunkMesher.noNeighbours]));
+    }
+    view.rebuild((x: 0, z: 0), budgetUsec: 100000);
+
+    final camPos = Vector3(8, 28, 8);
+    final viewMat = makeViewMatrix(camPos, Vector3(40, 28, 8), Vector3(0, 1, 0));
+    final projMat = makePerspectiveMatrix(0.6, 1.0, 1.0, 100.0);
+    final frustum = Frustum()..setFromMatrix(projMat.multiplied(viewMat));
+
+    bool isRegionVisible(int rx, int rz) => view.root.children.singleWhere((n) => n.name == 'region_${rx}_$rz').visible;
+
+    // Without lightTravel, both off-frustum side regions (1, -1) and (1, 1) are culled.
+    view.updateVisibility(camPos, frustum: frustum);
+    expect(isRegionVisible(0, 0), isTrue);
+    expect(isRegionVisible(1, 0), isTrue);
+    expect(isRegionVisible(1, -1), isFalse);
+    expect(isRegionVisible(1, 1), isFalse);
+
+    // Light travelling toward +Z/-Y makes (-Z) region (1, -1) cast shadows into view,
+    // while (+Z) region (1, 1) on the opposite side remains culled.
+    view.updateVisibility(camPos, frustum: frustum, lightTravel: Vector3(0, -1, 1));
+    expect(isRegionVisible(0, 0), isTrue);
+    expect(isRegionVisible(1, 0), isTrue);
+    expect(isRegionVisible(1, -1), isTrue);
+    expect(isRegionVisible(1, 1), isFalse);
+
+    // Reversing horizontal light travel toward -Z/-Y flips which side casts into view.
+    view.updateVisibility(camPos, frustum: frustum, lightTravel: Vector3(0, -1, -1));
+    expect(isRegionVisible(1, -1), isFalse);
+    expect(isRegionVisible(1, 1), isTrue);
+  });
 }

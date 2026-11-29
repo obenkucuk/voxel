@@ -9,7 +9,7 @@ import 'block_type.dart';
 /// contract:** a chunk stores one byte per cell, so blocks are appended,
 /// never reordered or removed. Entry 0 is air.
 class BlockRegistry<T extends BlockType> {
-  /// [types] with air first; at most 256. Throws [ArgumentError] on a
+  /// [types] with air first; at most 255 (`0..254`). Throws [ArgumentError] on a
   /// duplicate id, an air that is not id 0, or a block that names one that
   /// does not exist (what it leans on, its wall form, its facing variants,
   /// what a use, a tool or growing turns it into).
@@ -17,7 +17,11 @@ class BlockRegistry<T extends BlockType> {
     if (types.isEmpty || types.first.solid || types.first.shape != BlockShape.cube) {
       throw ArgumentError('block 0 must be air (not solid, a cube shape)');
     }
-    if (types.length > 256) throw ArgumentError('at most 256 blocks fit a byte: ${types.length}');
+    if (types.length > VoxelBlockTable.maxDefinitions) {
+      throw ArgumentError(
+        'at most ${VoxelBlockTable.maxDefinitions} blocks (0..254) fit with sentinel: ${types.length}',
+      );
+    }
     for (var i = 0; i < types.length; i++) {
       final id = types[i].id;
       if (_index.containsKey(id)) throw ArgumentError('duplicate block id: $id');

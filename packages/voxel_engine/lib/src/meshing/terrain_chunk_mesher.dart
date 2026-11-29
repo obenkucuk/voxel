@@ -171,7 +171,6 @@ final class ChunkMesher {
   final TerrainQuadBuffer _glowOut = TerrainQuadBuffer();
   final List<int> _aos = List<int>.filled(4, 0);
 
-  int _prevTopY = _sizeY - 1;
   int _topY = _sizeY - 1;
   int _lsi = _maxLight;
   int _lbi = 0;
@@ -255,8 +254,9 @@ final class ChunkMesher {
   }
 
   int _copyChunk(Uint8List? vol, int ox, int oz) {
+    final prevTopY = _scratch.prevTopY;
     if (vol == null || vol.length < _chunkVolume) {
-      for (var y = 0; y <= _prevTopY; y++) {
+      for (var y = 0; y <= prevTopY; y++) {
         for (var z = 0; z < _sizeZ; z++) {
           final dst = terrainCellIndex(ox, y, oz + z);
           _blocks.fillRange(dst, dst + _sizeX, 0);
@@ -271,8 +271,8 @@ final class ChunkMesher {
         _blocks.setRange(dst, dst + _sizeX, vol, ChunkSize.index(0, y, z));
       }
     }
-    if (topY < _prevTopY) {
-      for (var y = topY + 1; y <= _prevTopY; y++) {
+    if (topY < prevTopY) {
+      for (var y = topY + 1; y <= prevTopY; y++) {
         for (var z = 0; z < _sizeZ; z++) {
           final dst = terrainCellIndex(ox, y, oz + z);
           _blocks.fillRange(dst, dst + _sizeX, 0);
@@ -514,7 +514,7 @@ final class ChunkMesher {
     _stats.reset();
 
     _fillRing(ring);
-    _lightSolver.compute(_scratch, topY: _topY, prevTopY: _prevTopY, fullSkySeed: fullSkySeed);
+    _lightSolver.compute(_scratch, topY: _topY, prevTopY: _scratch.prevTopY, fullSkySeed: fullSkySeed);
     final visibility = _visibilityBuilder.compute(
       _scratch,
       _opaque256,
@@ -537,7 +537,7 @@ final class ChunkMesher {
       stats: _stats,
       maxY: math.max(0, math.min(_topY + 1, _sizeY)),
     );
-    _prevTopY = _topY;
+    _scratch.prevTopY = _topY;
 
     final light = _extractLightVolumes();
     watch.stop();

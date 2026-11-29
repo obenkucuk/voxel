@@ -115,43 +115,60 @@ class VoxelBody {
   /// Sweeps by [velocity] over [dt] seconds along `x`, `z`, then `y`, clamping
   /// flush against any collided boxes and zeroing blocked velocity components.
   void move(double dt) {
-    final next = position.clone();
+    if (!dt.isFinite || dt <= 0.0) return;
     hitWall = false;
     _blocked = Vector3.zero();
     if (noclip) {
-      position = next + velocity * dt;
+      position = position + velocity * dt;
       onFloor = false;
       _senseFluids();
       return;
     }
-    final from = position.clone();
-    next.x += velocity.x * dt;
-    var hit = _solidBoxesAt(next, escape: from);
-    if (hit.isNotEmpty) {
-      next.x = _resolveAxis(hit, 0, velocity.x > 0.0);
-      _blocked.x = velocity.x > 0.0 ? 1.0 : -1.0;
-      velocity.x = 0.0;
-      hitWall = true;
-    }
-    next.z += velocity.z * dt;
-    hit = _solidBoxesAt(next, escape: from);
-    if (hit.isNotEmpty) {
-      next.z = _resolveAxis(hit, 2, velocity.z > 0.0);
-      _blocked.z = velocity.z > 0.0 ? 1.0 : -1.0;
-      velocity.z = 0.0;
-      hitWall = true;
-    }
-    onFloor = false;
-    next.y += velocity.y * dt;
-    hit = _solidBoxesAt(next, escape: from, vertical: true);
-    if (hit.isNotEmpty) {
-      if (velocity.y > 0.0) {
-        next.y = _resolveAxis(hit, 1, true);
-      } else {
-        next.y = _resolveAxis(hit, 1, false);
-        onFloor = true;
+    final maxDisp = math.max((velocity.x * dt).abs(), math.max((velocity.y * dt).abs(), (velocity.z * dt).abs()));
+    final steps = maxDisp > 0.125 ? (maxDisp / 0.125).ceil().clamp(1, 64) : 1;
+    final stepDt = dt / steps;
+    final next = position.clone();
+    var landedThisMove = false;
+    for (var step = 0; step < steps; step++) {
+      final from = next.clone();
+      next.x += velocity.x * stepDt;
+      var hit = _solidBoxesAt(next, escape: from);
+      if (hit.isNotEmpty) {
+        next.x = _resolveAxis(hit, 0, velocity.x > 0.0);
+        _blocked.x = velocity.x > 0.0 ? 1.0 : -1.0;
+        velocity.x = 0.0;
+        hitWall = true;
       }
-      velocity.y = 0.0;
+      next.z += velocity.z * stepDt;
+      hit = _solidBoxesAt(next, escape: from);
+      if (hit.isNotEmpty) {
+        next.z = _resolveAxis(hit, 2, velocity.z > 0.0);
+        _blocked.z = velocity.z > 0.0 ? 1.0 : -1.0;
+        velocity.z = 0.0;
+        hitWall = true;
+      }
+      onFloor = false;
+      next.y += velocity.y * stepDt;
+      hit = _solidBoxesAt(next, escape: from, vertical: true);
+      if (hit.isNotEmpty) {
+        if (velocity.y > 0.0) {
+          next.y = _resolveAxis(hit, 1, true);
+        } else {
+          next.y = _resolveAxis(hit, 1, false);
+          onFloor = true;
+          landedThisMove = true;
+        }
+        velocity.y = 0.0;
+      } else if (landedThisMove && velocity.y == 0.0) {
+        onFloor = _solidBoxesAt(
+          next + Vector3(0.0, -skin * 3.0, 0.0),
+          firstOnly: true,
+          escape: from,
+          vertical: true,
+        ).isNotEmpty;
+        if (!onFloor) landedThisMove = false;
+      }
+      if (velocity.length2 == 0.0 && onFloor) break;
     }
     position = next;
     _senseFluids();

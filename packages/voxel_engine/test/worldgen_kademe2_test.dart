@@ -133,4 +133,111 @@ void main() {
     expect(buf[ChunkSize.index(14, 20, 14)], 2);
     // (16, 20, 16) lies cleanly clipped in chunk (1, 0) / (1, 1) without throwing.
   });
+
+  test('imul32/umul32, worldHash, terrainVoxelTint, and FastNoiseLite match BigInt 32-bit wraparound parity', () {
+    BigInt u32(BigInt v) => v & BigInt.from(0xFFFFFFFF);
+    int i32Big(BigInt v) => u32(v).toSigned(32).toInt();
+
+    int bigWorldHash(int seed, int x, int y, int z) {
+      final bx = BigInt.from(x);
+      final by = BigInt.from(y);
+      final bz = BigInt.from(z);
+      final bs = u32(BigInt.from(seed));
+      var h =
+          u32(bx * BigInt.from(73856093)) ^
+          u32(by * BigInt.from(19349663)) ^
+          u32(bz * BigInt.from(83492791)) ^
+          u32(bs * BigInt.from(2654435761));
+      h ^= h >> 13;
+      h = u32(h * BigInt.from(0x5bd1e995));
+      h ^= h >> 15;
+      return h.toInt();
+    }
+
+    double bigVoxelTint(int x, int y, int z) {
+      var h =
+          u32(BigInt.from(x) * BigInt.from(73856093)) ^
+          u32(BigInt.from(y) * BigInt.from(19349663)) ^
+          u32(BigInt.from(z) * BigInt.from(83492791));
+      h ^= h >> 13;
+      h = u32(h * BigInt.from(0x5bd1e995));
+      h ^= h >> 15;
+      return 0.93 + (h.toInt() % 1000) / 1000.0 * 0.14;
+    }
+
+    int bigNoiseHash2(int seed, int x, int y) {
+      final s = i32Big(BigInt.from(seed));
+      final xp = i32Big(BigInt.from(x) * BigInt.from(501125321));
+      final yp = i32Big(BigInt.from(y) * BigInt.from(1136930381));
+      final h = i32Big(BigInt.from(s ^ xp ^ yp));
+      return i32Big(BigInt.from(h) * BigInt.from(0x27d4eb2d));
+    }
+
+    int bigNoiseHash3(int seed, int x, int y, int z) {
+      final s = i32Big(BigInt.from(seed));
+      final xp = i32Big(BigInt.from(x) * BigInt.from(501125321));
+      final yp = i32Big(BigInt.from(y) * BigInt.from(1136930381));
+      final zp = i32Big(BigInt.from(z) * BigInt.from(1720413743));
+      final h = i32Big(BigInt.from(s ^ xp ^ yp ^ zp));
+      return i32Big(BigInt.from(h) * BigInt.from(0x27d4eb2d));
+    }
+
+    const intSamples = <int>[0, 1, -1, 1337, -987654321, 123456789, 0x7FFFFFFF, -0x80000000, 0xDEADBEEF, -0x12345678];
+    for (final a in intSamples) {
+      for (final b in intSamples) {
+        expect(imul32(a, b), i32Big(BigInt.from(a) * BigInt.from(b)), reason: 'imul32($a, $b)');
+        expect(umul32(a, b), u32(BigInt.from(a) * BigInt.from(b)).toInt(), reason: 'umul32($a, $b)');
+      }
+    }
+
+    const coords = <(int, int, int, int)>[
+      (0, 0, 0, 0),
+      (2024, 17, 64, -31),
+      (0x7FFFFFFF, 100000000, -200000000, 300000000),
+      (-1234567890, -0x40000000, 0x3FFFFFFF, -987654321),
+      (0xDEADBEEF, 0x7FFFFFFF, -0x80000000, 0x12345678),
+    ];
+    for (final (seed, x, y, z) in coords) {
+      expect(worldHash(seed, x, y, z), bigWorldHash(seed, x, y, z), reason: 'worldHash($seed,$x,$y,$z)');
+      expect(ChunkMesher.voxelTint(x, y, z), bigVoxelTint(x, y, z), reason: 'voxelTint($x,$y,$z)');
+      expect(noiseHash2(seed, x, z), bigNoiseHash2(seed, x, z), reason: 'noiseHash2($seed,$x,$z)');
+      expect(noiseHash3(seed, x, y, z), bigNoiseHash3(seed, x, y, z), reason: 'noiseHash3($seed,$x,$y,$z)');
+    }
+
+    // Verify all FastNoiseLite noise types in 2D/3D with large/negative coordinates & large seeds.
+    const testSeeds = <int>[1337, -1234567890, 0x7FFFFFFF];
+    const testPos = <double>[0.25, -100000.75, 500000000.5, -500000000.5];
+    for (final type in NoiseType.values) {
+      for (final seed in testSeeds) {
+        final noise = FastNoiseLite(seed: seed)
+          ..noiseType = type
+          ..frequency = 1.0;
+        for (final p in testPos) {
+          final v2 = noise.getNoise2(p, -p * 0.5 + 3.125);
+          final v3 = noise.getNoise3(p, -p * 0.25 + 1.5, p * 0.125 - 7.75);
+          expect(v2.isFinite, isTrue, reason: '$type 2D finite at seed=$seed p=$p');
+          expect(v3.isFinite, isTrue, reason: '$type 3D finite at seed=$seed p=$p');
+        }
+      }
+    }
+
+    // Pin exact 64-bit VM values across all 5 noise types at large/negative coords and large seed.
+    double evalNoise(NoiseType type, {required bool is3d}) {
+      final n = FastNoiseLite(seed: 0x7FFFFFFF)
+        ..noiseType = type
+        ..frequency = 1.0;
+      return is3d ? n.getNoise3(500000000.375, -123456789.25, 98765432.625) : n.getNoise2(500000000.375, -123456789.25);
+    }
+
+    expect(evalNoise(NoiseType.openSimplex2, is3d: false), closeTo(0.09069560299325621, 1e-12));
+    expect(evalNoise(NoiseType.openSimplex2, is3d: true), closeTo(-0.5385509205208394, 1e-12));
+    expect(evalNoise(NoiseType.openSimplex2S, is3d: false), closeTo(0.0873146242885148, 1e-12));
+    expect(evalNoise(NoiseType.openSimplex2S, is3d: true), closeTo(0.22093858294812246, 1e-12));
+    expect(evalNoise(NoiseType.perlin, is3d: false), closeTo(0.09696555439695224, 1e-12));
+    expect(evalNoise(NoiseType.perlin, is3d: true), closeTo(-0.06092373030612571, 1e-12));
+    expect(evalNoise(NoiseType.value, is3d: false), closeTo(0.3228814911470863, 1e-12));
+    expect(evalNoise(NoiseType.value, is3d: true), closeTo(-0.3276954374162626, 1e-12));
+    expect(evalNoise(NoiseType.cellular, is3d: false), closeTo(-0.44254508301488293, 1e-12));
+    expect(evalNoise(NoiseType.cellular, is3d: true), closeTo(-0.7228164178140246, 1e-12));
+  });
 }

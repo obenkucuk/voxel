@@ -3,7 +3,7 @@ import 'dart:typed_data';
 
 import 'voxel_render_shape.dart';
 
-/// Engine-level description of a single byte-indexed block ID (`0..255`).
+/// Engine-level description of a single byte-indexed block ID (`0..254`).
 ///
 /// Gameplay semantics (tool affinity, drops, game rules) live outside the engine.
 class VoxelBlockDef {
@@ -71,13 +71,13 @@ abstract interface class VoxelQuery {
   int getBlockXYZ(int x, int y, int z);
 }
 
-/// Immutable, isolate-friendly block ID table (`1..256` entries, `0` = air).
+/// Immutable, isolate-friendly block ID table (`1..255` entries, `0` = air, IDs `0..254`).
 ///
 /// Exposes flat typed arrays ([palette], [srgb24], [shapes], [opaque], [solid],
 /// [emission], [liquidKinds]) that workers and meshers read without Dart object
 /// chasing.
 class VoxelBlockTable {
-  /// Creates an immutable block table from `1..256` ordered [defs], where index `0` is air.
+  /// Creates an immutable block table from `1..255` ordered [defs], where index `0` is air (`0..254`).
   VoxelBlockTable(List<VoxelBlockDef> defs)
     : _defs = List.unmodifiable(defs),
       _renderShapes = List.unmodifiable([for (final d in defs) d.renderShape]),
@@ -89,8 +89,12 @@ class VoxelBlockTable {
       solid = Uint8List.fromList([for (final d in defs) d.solid ? 1 : 0]),
       emission = Uint8List.fromList([for (final d in defs) d.emission]),
       liquidKinds = Int16List.fromList([for (final d in defs) d.liquidKind]) {
-    if (defs.isEmpty || defs.length > 256) {
-      throw ArgumentError.value(defs.length, 'defs', 'Expected 1..256 block definitions (byte-indexed).');
+    if (defs.isEmpty || defs.length > maxDefinitions) {
+      throw ArgumentError.value(
+        defs.length,
+        'defs',
+        'Expected 1..$maxDefinitions block definitions (0..254; ID 255 is reserved).',
+      );
     }
     final first = defs[air];
     if (first.solid || first.opaque || first.emission != 0 || first.liquidKind != VoxelBlockDef.noLiquid) {
@@ -123,6 +127,9 @@ class VoxelBlockTable {
 
   /// Empty air cell ID.
   static const int air = 0;
+
+  /// Maximum number of block definitions (`0..254`; ID `255` is reserved for scratch border sentinels).
+  static const int maxDefinitions = 255;
 
   final List<VoxelBlockDef> _defs;
   final List<VoxelRenderShape> _renderShapes;

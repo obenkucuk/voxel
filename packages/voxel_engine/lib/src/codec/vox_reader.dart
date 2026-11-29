@@ -11,6 +11,20 @@ final class VoxTransform {
   /// Creates the identity transform with no rotation or translation.
   factory VoxTransform.identity() => const VoxTransform._([1, 0, 0, 0, 1, 0, 0, 0, 1], [0, 0, 0]);
 
+  factory VoxTransform._flipForSize((int, int, int) size, int flip) {
+    final fx = (flip & 1) != 0;
+    final fy = (flip & 2) != 0;
+    final fz = (flip & 4) != 0;
+    return VoxTransform._(
+      [fx ? -1 : 1, 0, 0, 0, fy ? -1 : 1, 0, 0, 0, fz ? -1 : 1],
+      [
+        fx ? (size.$1 - 1) - 2 * (size.$1 ~/ 2) : 0,
+        fy ? (size.$2 - 1) - 2 * (size.$2 ~/ 2) : 0,
+        fz ? (size.$3 - 1) - 2 * (size.$3 ~/ 2) : 0,
+      ],
+    );
+  }
+
   /// Parses a transform from MagicaVoxel `_r` and `_t` node attributes.
   factory VoxTransform.fromAttributes(Map<String, String> attrs) {
     final rotation = int.parse(attrs['_r'] ?? '4');
@@ -127,6 +141,17 @@ VoxScene readVoxScene(Uint8List bytes) {
   if (version < 150 || version > 200) {
     throw FormatException('Unsupported VOX version: $version');
   }
+  if (bytes.length < 20) throw const FormatException('Truncated VOX chunk.');
+  final mainId = file.string4();
+  final mainContentLength = file.u32();
+  final mainChildrenLength = file.u32();
+  if (mainId != 'MAIN' || mainContentLength != 0) {
+    throw const FormatException('Invalid VOX MAIN chunk.');
+  }
+  final mainEnd = 20 + mainChildrenLength;
+  if (mainEnd > bytes.length) {
+    throw const FormatException('Truncated VOX chunk.');
+  }
   final models = <VoxModelPart>[];
   final nodes = <int, _VoxNode>{};
   final hiddenLayers = <int>{};
@@ -140,7 +165,7 @@ VoxScene readVoxScene(Uint8List bytes) {
 
   Uint32List? palette;
   (int, int, int)? pendingSize;
-  final ranges = <(int, int)>[(8, bytes.length)];
+  final ranges = <(int, int)>[if (mainChildrenLength != 0) (20, mainEnd)];
   while (ranges.isNotEmpty) {
     final (start, end) = ranges.removeLast();
     final cursor = _Cursor(bytes, sharedData, start, end);
@@ -205,12 +230,25 @@ VoxScene readVoxScene(Uint8List bytes) {
           final attrs = c.dictionary();
           final count = c.u32();
           int? model;
+          Map<String, String> frame = {};
           for (var i = 0; i < count; i++) {
             final candidate = c.i32();
-            final frame = c.dictionary();
-            if (i == 0 || frame['_f'] == '0') model = candidate;
+            final candidateFrame = c.dictionary();
+            if (i == 0 || candidateFrame['_f'] == '0') {
+              model = candidate;
+              frame = candidateFrame;
+            }
           }
-          nodes[nodeId] = _VoxNode(model: model, hidden: attrs['_hidden'] == '1');
+          var flip = 0;
+          final flipRaw = frame['_flip'];
+          if (flipRaw != null) {
+            final parsed = int.tryParse(flipRaw);
+            if (parsed == null || parsed < 0 || parsed > 7) {
+              throw const FormatException('Invalid VOX model flip.');
+            }
+            flip = parsed;
+          }
+          nodes[nodeId] = _VoxNode(model: model, hidden: attrs['_hidden'] == '1', flip: flip);
         case 'LAYR':
           final layer = c.i32();
           if (c.dictionary()['_hidden'] == '1') hiddenLayers.add(layer);
@@ -258,7 +296,10 @@ VoxScene readVoxScene(Uint8List bytes) {
           throw const FormatException('Missing VOX model.');
         }
         if (!hidden) {
-          placements.add((model: model, transform: transform, name: name));
+          final placementTransform = node.flip != 0
+              ? transform.compose(VoxTransform._flipForSize(models[model].size, node.flip))
+              : transform;
+          placements.add((model: model, transform: placementTransform, name: name));
         } else if (name != null) {
           hiddenObjectNames.add(name);
         }
@@ -338,6 +379,7 @@ class _VoxNode {
     this.name,
     this.hidden = false,
     this.layer = -1,
+    this.flip = 0,
     VoxTransform? transform,
   }) : transform = transform ?? VoxTransform.identity();
   final List<int> children;
@@ -345,6 +387,7 @@ class _VoxNode {
   final String? name;
   final bool hidden;
   final int layer;
+  final int flip;
   final VoxTransform transform;
 }
 

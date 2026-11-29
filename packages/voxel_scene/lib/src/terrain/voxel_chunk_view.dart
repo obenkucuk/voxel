@@ -113,6 +113,8 @@ final class VoxelChunkView implements ChunkMeshSink {
   final Map<ChunkPos, int> _dirtyLayers = {};
   final TerrainVisibilityCuller _visibilityCuller = TerrainVisibilityCuller();
   final Aabb3 _cullAabb = Aabb3();
+  final Vector3 _cullCenter = Vector3.zero();
+  final Vector3 _cullHalf = Vector3.zero();
   bool _frameAdvancedExternally = false;
   int _visibleRegionCount = 0;
 
@@ -340,10 +342,11 @@ final class VoxelChunkView implements ChunkMeshSink {
 
   /// Updates [Node.visible] on every active terrain region using Tommaso
   /// Checchi 15-bit [SectionVisibilityMask] cave culling from [cameraPosition],
-  /// optionally combined with a camera [frustum].
+  /// optionally combined with a camera [frustum] and directional [lightTravel]
+  /// so off-frustum shadow casters remain visible when they cast into view.
   ///
-  /// Steady-state calls perform zero heap allocations.
-  void updateVisibility(Vector3 cameraPosition, {Frustum? frustum}) {
+  /// Steady-state calls perform zero heap allocations when [lightTravel] is null.
+  void updateVisibility(Vector3 cameraPosition, {Frustum? frustum, Vector3? lightTravel}) {
     if (_regions.isEmpty || _chunks.isEmpty) {
       _visibleRegionCount = 0;
       return;
@@ -360,6 +363,16 @@ final class VoxelChunkView implements ChunkMeshSink {
       if (pos.z > maxCz) maxCz = pos.z;
     }
 
+    final shadowFrustum = frustum != null && lightTravel != null && lightTravel.length2 > 1e-12
+        ? VoxelFrustum(frustum, lightTravel)
+        : null;
+    final light = shadowFrustum != null ? lightTravel!.normalized() : null;
+    final maxTravel = light == null
+        ? 0.0
+        : (light.y < -1e-6
+              ? ChunkSize.sizeY / -light.y
+              : (maxCx - minCx + maxCz - minCz + 2) * ChunkSize.sizeX + ChunkSize.sizeY.toDouble());
+
     _visibilityCuller.cull(
       cameraX: cameraPosition.x,
       cameraY: cameraPosition.y,
@@ -371,6 +384,13 @@ final class VoxelChunkView implements ChunkMeshSink {
       sectionMasksAt: (cx, cz) => _chunks[(x: cx, z: cz)]?.sectionVisibility,
       intersectsFrustum: frustum == null
           ? null
+          : shadowFrustum != null
+          ? (minX, minY, minZ, maxX, maxY, maxZ) {
+              _cullCenter.setValues((minX + maxX) * 0.5, (minY + maxY) * 0.5, (minZ + maxZ) * 0.5);
+              _cullHalf.setValues((maxX - minX) * 0.5, (maxY - minY) * 0.5, (maxZ - minZ) * 0.5);
+              return shadowFrustum.sees(_cullCenter, _cullHalf) ||
+                  shadowFrustum.castsIntoView(_cullCenter, _cullHalf, maxTravel: maxTravel);
+            }
           : (minX, minY, minZ, maxX, maxY, maxZ) {
               _cullAabb.min.setValues(minX, minY, minZ);
               _cullAabb.max.setValues(maxX, maxY, maxZ);

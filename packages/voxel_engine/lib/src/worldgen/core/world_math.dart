@@ -1,6 +1,30 @@
 import '../noise/fast_noise_lite.dart';
 
-int _u32(int v) => v & 0xFFFFFFFF;
+/// Signed 32-bit multiply split into 16-bit halves so intermediate products
+/// remain exact on JS `double` (`< 2^53`) and match 64-bit native wraparound.
+@pragma('vm:prefer-inline')
+@pragma('dart2js:tryInline')
+@pragma('wasm:prefer-inline')
+int imul32(int a, int b) {
+  final aLo = a & 0xFFFF;
+  final aHi = (a >>> 16) & 0xFFFF;
+  final bLo = b & 0xFFFF;
+  final bHi = (b >>> 16) & 0xFFFF;
+  return (aLo * bLo + (((aHi * bLo + aLo * bHi) & 0xFFFF) * 0x10000)).toSigned(32);
+}
+
+/// Unsigned 32-bit multiply split into 16-bit halves so intermediate products
+/// remain exact on JS `double` (`< 2^53`) and match 64-bit native wraparound.
+@pragma('vm:prefer-inline')
+@pragma('dart2js:tryInline')
+@pragma('wasm:prefer-inline')
+int umul32(int a, int b) {
+  final aLo = a & 0xFFFF;
+  final aHi = (a >>> 16) & 0xFFFF;
+  final bLo = b & 0xFFFF;
+  final bHi = (b >>> 16) & 0xFFFF;
+  return (aLo * bLo + (((aHi * bLo + aLo * bHi) & 0xFFFF) * 0x10000)) & 0xFFFFFFFF;
+}
 
 /// A 32-bit hash of a world position under [seed]: the same cell gives the
 /// same number on every chunk, isolate and run, which is what lets two chunks
@@ -8,11 +32,10 @@ int _u32(int v) => v & 0xFFFFFFFF;
 /// [y] (or scale [x] and [z] by primes) to draw independent rolls from one
 /// position.
 int worldHash(int seed, int x, int y, int z) {
-  var h = _u32(x * 73856093) ^ _u32(y * 19349663) ^ _u32(z * 83492791) ^ _u32(_u32(seed) * 2654435761);
-  h = _u32(h);
-  h ^= h >> 13;
-  h = _u32(h * 0x5bd1e995);
-  h ^= h >> 15;
+  var h = umul32(x, 73856093) ^ umul32(y, 19349663) ^ umul32(z, 83492791) ^ umul32(seed, 2654435761);
+  h ^= h >>> 13;
+  h = umul32(h, 0x5bd1e995);
+  h ^= h >>> 15;
   return h;
 }
 

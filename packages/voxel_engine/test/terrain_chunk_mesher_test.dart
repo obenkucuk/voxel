@@ -228,4 +228,108 @@ void main() {
     expect(mesh.cutoutQuadCount, greaterThan(0));
     expect(mesh.liquidQuadCount, greaterThan(0));
   });
+
+  test('two ChunkMeshers on the same isolate share scratch prevTopY without stale block or glow leakage', () {
+    final table = _testTable();
+    final mesherA = table.mesher(lighting: true);
+    final mesherB = table.mesher(lighting: true);
+
+    final highCenter = Uint8List(ChunkSize.volume);
+    final highNeighbor = Uint8List(ChunkSize.volume);
+    for (var z = 0; z < 16; z++) {
+      for (var x = 0; x < 16; x++) {
+        highCenter[ChunkSize.index(x, 100, z)] = 1; // stone at y = 100
+        highNeighbor[ChunkSize.index(x, 100, z)] = 8; // glowing lamp at y = 100
+      }
+    }
+    highCenter[ChunkSize.index(8, 100, 8)] = 6; // torch at y = 100
+
+    final lowVol = Uint8List(ChunkSize.volume);
+    for (var z = 0; z < 16; z++) {
+      for (var x = 0; x < 16; x++) {
+        lowVol[ChunkSize.index(x, 4, z)] = 2; // grass at y = 4 (topY = 4)
+      }
+    }
+
+    // Prime mesherB with an even lower chunk (topY = 2) so a stale per-instance
+    // _prevTopY on mesherB would fail to clear y = 100 written by mesherA.
+    final veryLowVol = Uint8List(ChunkSize.volume);
+    veryLowVol[ChunkSize.index(4, 2, 4)] = 1;
+    mesherB.buildPacked(0, 0, [veryLowVol, ...ChunkMesher.noNeighbours]);
+
+    // Contaminate shared isolate scratch up to y = 100 via mesherA (center + neighbor ring).
+    mesherA.buildPacked(0, 0, [
+      highCenter,
+      highNeighbor,
+      highNeighbor,
+      highNeighbor,
+      highNeighbor,
+      highNeighbor,
+      highNeighbor,
+      highNeighbor,
+      highNeighbor,
+    ]);
+
+    // Build low chunk (topY = 4) via mesherB and verify zero stale blocks or glow.
+    final lowMeshB = mesherB.buildPacked(0, 0, [lowVol, ...ChunkMesher.noNeighbours]);
+    final cleanMesher = table.mesher(lighting: true);
+    final lowClean = cleanMesher.buildPacked(0, 0, [lowVol, ...ChunkMesher.noNeighbours]);
+
+    expect(lowMeshB.solidQuads, orderedEquals(lowClean.solidQuads));
+    expect(lowMeshB.liquidQuads, orderedEquals(lowClean.liquidQuads));
+    expect(lowMeshB.cutoutQuads, orderedEquals(lowClean.cutoutQuads));
+    expect(lowMeshB.glowQuads, orderedEquals(lowClean.glowQuads));
+    expect(lowMeshB.sky, orderedEquals(lowClean.sky));
+    expect(lowMeshB.block, orderedEquals(lowClean.block));
+    expect(lowMeshB.glowQuadCount, 0);
+    expect(lowMeshB.block.every((v) => v == 0), isTrue);
+
+    // Also verify when mesherB next builds a tall spire at y = 100 with null neighbors:
+    // mesherA's neighbor ring at y = 100 must have been cleared properly.
+    mesherB.buildPacked(0, 0, [veryLowVol, ...ChunkMesher.noNeighbours]);
+    mesherA.buildPacked(0, 0, [
+      highCenter,
+      highNeighbor,
+      highNeighbor,
+      highNeighbor,
+      highNeighbor,
+      highNeighbor,
+      highNeighbor,
+      highNeighbor,
+      highNeighbor,
+    ]);
+    final spireVol = Uint8List(ChunkSize.volume);
+    spireVol[ChunkSize.index(0, 100, 0)] = 1;
+    final spireB = mesherB.buildPacked(0, 0, [spireVol, ...ChunkMesher.noNeighbours]);
+    final spireClean = table.mesher(lighting: true).buildPacked(0, 0, [spireVol, ...ChunkMesher.noNeighbours]);
+    expect(spireB.solidQuads, orderedEquals(spireClean.solidQuads));
+    expect(spireB.sky, orderedEquals(spireClean.sky));
+    expect(spireB.block, orderedEquals(spireClean.block));
+  });
+
+  test('VoxelBlockTable enforces maxDefinitions = 255 (0..254) and renders ID 254 non-opaque glass cleanly', () {
+    const air = VoxelBlockDef(shape: VoxelShapeKind.cube, solid: false, opaque: false, r: 0, g: 0, b: 0, a: 0);
+    const stone = VoxelBlockDef(shape: VoxelShapeKind.cube, solid: true, opaque: true, r: 0.4, g: 0.4, b: 0.4);
+    const glass = VoxelBlockDef(shape: VoxelShapeKind.cube, solid: true, opaque: false, r: 0.2, g: 0.6, b: 0.9, a: 0.5);
+
+    expect(VoxelBlockTable.maxDefinitions, 255);
+    expect(() => VoxelBlockTable([air, for (var i = 1; i < 256; i++) stone]), throwsArgumentError);
+
+    final table = VoxelBlockTable([air, stone, for (var i = 2; i < 254; i++) stone, glass]);
+    expect(table.count, 255);
+    expect(table.isOpaque(254), isFalse);
+
+    final vol = Uint8List(ChunkSize.volume);
+    vol[ChunkSize.index(8, 10, 8)] = 1; // stone
+    vol[ChunkSize.index(9, 10, 8)] = 254; // non-opaque glass at max valid ID 254
+    vol[ChunkSize.index(0, 10, 0)] = 254; // border cell must not collide with sentinel 255
+
+    final mesh = table.mesher(lighting: true).buildPacked(0, 0, [vol, ...ChunkMesher.noNeighbours]);
+    // Stone has all 6 solid faces because adjacent ID 254 glass is non-opaque.
+    expect(mesh.solidQuadCount, 6);
+    // Glass at (9, 10, 8) has 5 exposed faces (its -X face is occluded by stone) + 6 at (0, 10, 0) = 11.
+    expect(mesh.liquidQuadCount, 11);
+    // Sky light passes vertically through non-opaque ID 254 glass.
+    expect(mesh.sky[ChunkSize.index(9, 9, 8)], 15);
+  });
 }

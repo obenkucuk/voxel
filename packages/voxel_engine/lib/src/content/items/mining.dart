@@ -44,7 +44,9 @@ class MiningRules {
       if (neededTier > 0 && tier < neededTier) return -1.0;
       return hardness * wrongToolPenalty;
     }
-    final speed = tool != null && tool == neededTool ? tierSpeed[tier] : 1.0;
+    final speed = tool != null && tool == neededTool && tierSpeed.isNotEmpty
+        ? tierSpeed[tier.clamp(0, tierSpeed.length - 1)]
+        : 1.0;
     return hardness / speed;
   }
 

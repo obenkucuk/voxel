@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:typed_data';
 
 /// Edge length of a cubic voxel chunk (`16` cells).
@@ -123,6 +124,7 @@ final class VoxelChunk implements VoxelChunkReader {
   Uint16List? _uses;
   final _freePalette = <int>[];
   int? _uniform;
+  HashMap<int, int>? _durability;
 
   /// Number of occupied non-zero cells in this chunk.
   int count = 0;
@@ -368,6 +370,7 @@ final class VoxelChunk implements VoxelChunkReader {
       _colorIndices = source._colorIndices == null ? null : Map.of(source._colorIndices!),
       _uses = source._uses == null ? null : Uint16List.fromList(source._uses!),
       _uniform = source._uniform,
+      _durability = source._durability == null ? null : HashMap<int, int>.of(source._durability!),
       count = source.count,
       revision = source.revision {
     _freePalette.addAll(source._freePalette);
@@ -404,6 +407,39 @@ final class VoxelChunk implements VoxelChunkReader {
       ? _sparse!.length * 8
       : _direct?.lengthInBytes ?? (_indices!.lengthInBytes + _palette!.length * 4 + _uses!.lengthInBytes);
 
+  /// Whether this chunk contains any per-cell durability overrides above one.
+  bool get hasDurabilityOverrides => _durability != null;
+
+  /// Number of cells in this chunk with durability overrides above one.
+  int get durabilityPayloadCount => _durability?.length ?? 0;
+
+  /// Iterates over `(localIndex, durability)` overrides above one in this chunk.
+  Iterable<MapEntry<int, int>> get durabilityEntries =>
+      _durability?.entries ?? const Iterable<MapEntry<int, int>>.empty();
+
+  /// Returns the durability override (`> 1`) at chunk-local [localIndex], or `0` if none.
+  @pragma('vm:prefer-inline')
+  @pragma('dart2js:tryInline')
+  @pragma('wasm:prefer-inline')
+  int durabilityOverrideAt(int localIndex) => _durability?[localIndex] ?? 0;
+
+  /// Sets or clears the durability override at chunk-local [localIndex].
+  ///
+  /// Values `> 1` store an explicit override; values `<= 1` clear any override.
+  void setDurabilityOverride(int localIndex, int value) {
+    if (value > 1) {
+      (_durability ??= HashMap<int, int>())[localIndex] = value;
+    } else {
+      _durability?.remove(localIndex);
+      if (_durability?.isEmpty ?? false) _durability = null;
+    }
+  }
+
+  /// Removes all per-cell durability overrides from this chunk.
+  void clearDurabilityOverrides() {
+    _durability = null;
+  }
+
   @override
   @pragma('vm:prefer-inline')
   @pragma('dart2js:tryInline')
@@ -438,6 +474,8 @@ final class VoxelChunk implements VoxelChunkReader {
       }
     } else if (color == 0) {
       count--;
+      _durability?.remove(index);
+      if (_durability?.isEmpty ?? false) _durability = null;
       final occ = _occupancy;
       if (occ != null) {
         if (count == 0) {
@@ -551,6 +589,7 @@ final class VoxelChunk implements VoxelChunkReader {
       _sparse = {};
       _direct = null;
       _uniform = null;
+      _durability = null;
       _occupancy = null;
       _coarse4Counts = null;
       _dropPalette();

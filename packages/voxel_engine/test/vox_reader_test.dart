@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:voxel_engine/src/codec/vox_reader.dart';
@@ -140,5 +141,118 @@ void main() {
       ),
       throwsArgumentError,
     );
+  });
+
+  group('VOX MAIN validation and nSHP _flip', () {
+    Uint8List words(List<int> values) {
+      final b = ByteData(values.length * 4);
+      for (var i = 0; i < values.length; i++) {
+        b.setInt32(i * 4, values[i], Endian.little);
+      }
+      return b.buffer.asUint8List();
+    }
+
+    List<int> text(String s) => [
+      ...words([utf8.encode(s).length]),
+      ...utf8.encode(s),
+    ];
+    List<int> dict(Map<String, String> values) => [
+      ...words([values.length]),
+      for (final e in values.entries) ...[...text(e.key), ...text(e.value)],
+    ];
+    List<int> chunk(String id, List<int> bytes) => [
+      ...ascii.encode(id),
+      ...words([bytes.length, 0]),
+      ...bytes,
+    ];
+    Uint8List buildVox(
+      List<int> size,
+      List<int> voxel, {
+      String mainId = 'MAIN',
+      int mainContentLength = 0,
+      Map<String, String> trnFrame = const {},
+      Map<String, String> shpFrame = const {},
+    }) {
+      final content = [
+        ...chunk('SIZE', words(size)),
+        ...chunk('XYZI', [
+          ...words([1]),
+          ...voxel,
+        ]),
+        ...chunk('nTRN', [
+          ...words([0]),
+          ...dict({}),
+          ...words([1, -1, -1, 1]),
+          ...dict(trnFrame),
+        ]),
+        ...chunk('nSHP', [
+          ...words([1]),
+          ...dict({}),
+          ...words([1, 0]),
+          ...dict(shpFrame),
+        ]),
+      ];
+      return Uint8List.fromList([
+        ...ascii.encode('VOX '),
+        ...words([150]),
+        ...ascii.encode(mainId),
+        ...words([mainContentLength, content.length]),
+        ...List<int>.filled(mainContentLength, 0),
+        ...content,
+      ]);
+    }
+
+    (int, int, int) singleVoxel(Uint8List bytes) {
+      final scene = readVoxScene(bytes);
+      final pts = <(int, int, int)>[];
+      scene.walkPlacement(scene.placements.single, (x, y, z, _) => pts.add((x, y, z)));
+      return pts.single;
+    }
+
+    test('rejects invalid or truncated root MAIN chunk', () {
+      final badId = buildVox([1, 1, 1], [0, 0, 0, 1], mainId: 'XXXX');
+      expect(() => readVoxScene(badId), throwsFormatException);
+
+      final nonEmptyMain = buildVox([1, 1, 1], [0, 0, 0, 1], mainContentLength: 4);
+      expect(() => readVoxScene(nonEmptyMain), throwsFormatException);
+
+      final shortHeader = Uint8List.sublistView(buildVox([1, 1, 1], [0, 0, 0, 1]), 0, 19);
+      expect(() => readVoxScene(shortHeader), throwsFormatException);
+    });
+
+    test('rejects invalid nSHP _flip values', () {
+      for (final bad in ['-1', '8', 'abc', '']) {
+        final bytes = buildVox([3, 3, 3], [0, 0, 0, 1], shpFrame: {'_flip': bad});
+        expect(() => readVoxScene(bytes), throwsFormatException);
+      }
+    });
+
+    test('applies nSHP _flip on odd and even SIZE models with and without nTRN rotation', () {
+      // Odd SIZE [3, 5, 7], ox=1, oy=2, oz=3, voxel=(0, 1, 2) -> unflipped local (-1, -1, -1) -> engine (-1, -1, 1).
+      expect(singleVoxel(buildVox([3, 5, 7], [0, 1, 2, 1])), (-1, -1, 1));
+      expect(singleVoxel(buildVox([3, 5, 7], [0, 1, 2, 1], shpFrame: {'_flip': '1'})), (1, -1, 1));
+      expect(singleVoxel(buildVox([3, 5, 7], [0, 1, 2, 1], shpFrame: {'_flip': '2'})), (-1, -1, -1));
+      expect(singleVoxel(buildVox([3, 5, 7], [0, 1, 2, 1], shpFrame: {'_flip': '4'})), (-1, 1, 1));
+      expect(singleVoxel(buildVox([3, 5, 7], [0, 1, 2, 1], shpFrame: {'_flip': '5'})), (1, 1, 1));
+      expect(
+        singleVoxel(
+          buildVox([3, 5, 7], [0, 1, 2, 1], trnFrame: {'_r': '17', '_t': '10 20 30'}, shpFrame: {'_flip': '5'}),
+        ),
+        (11, 31, -21),
+      );
+
+      // Even SIZE [4, 6, 2], ox=2, oy=3, oz=1, voxel=(0, 1, 0) -> unflipped local (-2, -2, -1) -> engine (-2, -1, 2).
+      expect(singleVoxel(buildVox([4, 6, 2], [0, 1, 0, 1])), (-2, -1, 2));
+      expect(singleVoxel(buildVox([4, 6, 2], [0, 1, 0, 1], shpFrame: {'_flip': '1'})), (1, -1, 2));
+      expect(singleVoxel(buildVox([4, 6, 2], [0, 1, 0, 1], shpFrame: {'_flip': '2'})), (-2, -1, -1));
+      expect(singleVoxel(buildVox([4, 6, 2], [0, 1, 0, 1], shpFrame: {'_flip': '4'})), (-2, 0, 2));
+      expect(singleVoxel(buildVox([4, 6, 2], [0, 1, 0, 1], shpFrame: {'_flip': '5'})), (1, 0, 2));
+      expect(
+        singleVoxel(
+          buildVox([4, 6, 2], [0, 1, 0, 1], trnFrame: {'_r': '17', '_t': '10 20 30'}, shpFrame: {'_flip': '5'}),
+        ),
+        (12, 30, -21),
+      );
+    });
   });
 }

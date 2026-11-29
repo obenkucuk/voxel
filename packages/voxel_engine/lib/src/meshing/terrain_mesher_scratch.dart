@@ -62,15 +62,28 @@ int terrainAo(int side1, int side2, int corner) {
   return 3 - (side1 + side2 + corner);
 }
 
+/// 32-bit unsigned multiply split into 16-bit halves so intermediate products
+/// remain exact on JS `double` (`< 2^53`) and match 64-bit native wraparound.
+@pragma('vm:prefer-inline')
+@pragma('dart2js:tryInline')
+@pragma('wasm:prefer-inline')
+int _umul32(int a, int b) {
+  final aLo = a & 0xFFFF;
+  final aHi = (a >>> 16) & 0xFFFF;
+  final bLo = b & 0xFFFF;
+  final bHi = (b >>> 16) & 0xFFFF;
+  return (aLo * bLo + (((aHi * bLo + aLo * bHi) & 0xFFFF) * 0x10000)) & 0xFFFFFFFF;
+}
+
 /// Deterministic per-cell colour multiplier (`0.93..1.07`) matching `terrain.frag`'s `VoxelTint()`.
 @pragma('vm:prefer-inline')
 @pragma('dart2js:tryInline')
 @pragma('wasm:prefer-inline')
 double terrainVoxelTint(int x, int y, int z) {
-  var h = ((x * 73856093) & 0xFFFFFFFF) ^ ((y * 19349663) & 0xFFFFFFFF) ^ ((z * 83492791) & 0xFFFFFFFF);
-  h ^= h >> 13;
-  h = (h * 0x5bd1e995) & 0xFFFFFFFF;
-  h ^= h >> 15;
+  var h = _umul32(x, 73856093) ^ _umul32(y, 19349663) ^ _umul32(z, 83492791);
+  h ^= h >>> 13;
+  h = _umul32(h, 0x5bd1e995);
+  h ^= h >>> 15;
   return 0.93 + (h % 1000) / 1000.0 * 0.14;
 }
 
@@ -193,4 +206,7 @@ final class TerrainMesherScratch {
 
   /// Per-column (`48 × 48`) lowest `y` where `sky > 1` after vertical drop (`128` if none).
   final Uint8List skyBottom;
+
+  /// Highest Y layer written by the previous build on this shared scratch.
+  int prevTopY = ChunkSize.sizeY - 1;
 }

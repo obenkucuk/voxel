@@ -113,4 +113,59 @@ void main() {
     expect(body.headInLiquid, isTrue);
     expect(body.feetLiquid, 1);
   });
+
+  test('VoxelBody.move sub-steps high-speed motion without tunneling thin panels or slabs', () {
+    const panelId = 3;
+    final subStepTable = VoxelBlockTable([
+      const VoxelBlockDef(shape: VoxelShapeKind.cube, solid: false, opaque: false, r: 0, g: 0, b: 0, a: 0),
+      const VoxelBlockDef(shape: VoxelShapeKind.cube, solid: true, opaque: true, r: 0.5, g: 0.5, b: 0.5),
+      const VoxelBlockDef(shape: VoxelShapeKind.slab, solid: true, opaque: false, r: 0.6, g: 0.6, b: 0.6),
+      VoxelBlockDef(
+        shape: VoxelShapeKind.custom,
+        solid: true,
+        opaque: false,
+        r: 0.8,
+        g: 0.8,
+        b: 0.8,
+        customRenderShape: const VoxelRenderShape.custom([SubBox16(0, 0, 0, 1, 16, 16)]),
+      ),
+    ]);
+
+    final grid = VoxelWorldGrid(ringSize: 8, sectionsY: 2);
+    final query = VoxelWorldQuery(grid, subStepTable);
+
+    // Thin vertical panel at x = 3, y = 1..2, z = 0 (thickness 1/16 = 0.0625).
+    grid.setCell(3, 1, 0, panelId);
+    grid.setCell(3, 2, 0, panelId);
+    // Half slab at (0, 1, 0) with open space below (solidFloorBelowZero = false).
+    grid.setCell(0, 1, 0, slabId);
+
+    final body = VoxelBody()
+      ..setup(query, 0.3, 1.75)
+      ..solidFloorBelowZero = false
+      ..position = Vector3(1.5, 1.0 + VoxelBody.skin, 0.5)
+      ..velocity = Vector3(40.0, 0.0, 0.0);
+
+    // Non-positive or non-finite dt leaves position unchanged.
+    for (final badDt in [0.0, -0.1, double.nan, double.infinity]) {
+      body.move(badDt);
+      expect(body.position.x, closeTo(1.5, 1e-9));
+    }
+
+    // High-speed horizontal sweep stops cleanly in front of the thin panel.
+    body.move(0.1);
+    expect(body.hitWall, isTrue);
+    expect(body.velocity.x, 0.0);
+    expect(body.position.x, closeTo(3.0 - body.halfWidth - VoxelBody.skin, 1e-6));
+
+    // High-speed downward fall lands cleanly on the half slab without tunneling.
+    body
+      ..position = Vector3(0.5, 4.0, 0.5)
+      ..velocity = Vector3(0.0, -50.0, 0.0)
+      ..onFloor = false;
+    body.move(0.1);
+    expect(body.onFloor, isTrue);
+    expect(body.velocity.y, 0.0);
+    expect(body.position.y, closeTo(1.5 + VoxelBody.skin, 1e-6));
+  });
 }

@@ -41,18 +41,11 @@
 // warp fractals). The remaining omissions are the ValueCubic noise type and
 // the 3D rotation types (ImproveXYPlanes/ImproveXZPlanes).
 //
-// All hashing math is forced to 32-bit signed wraparound (via `.toSigned(32)`)
-// after every multiply/add. FastNoiseLite relies on C# `int` overflow in its
-// hash/prime mixing. On native (64-bit ints) this is exact and
-// `test/noise_test.dart` pins the outputs.
-//
-// TODO(noise-web): this is NOT web-safe. On the web Dart `int` is a JS double
-// (exact only to 53 bits), so a 32-bit-by-32-bit multiply like
-// `hash * 0x27d4eb2d` overflows and loses its low bits before `.toSigned(32)`
-// can wrap, and the 3D lattice math overflows outright. The fix is a
-// Math.imul-style 32-bit multiply (split into 16-bit halves) at every
-// hash/prime multiply site. Until then the GLSL side (noise.glsl, which runs
-// with real 32-bit ints on every GPU backend) is the web-correct path.
+// All hashing math is forced to 32-bit signed wraparound (via `.toSigned(32)`
+// and `_imul32`) after every multiply/add. FastNoiseLite relies on C# `int`
+// overflow in its hash/prime mixing; every 32-bit multiply uses 16-bit split
+// `_imul32` whose intermediate products stay under `2^33 << 2^53` so native
+// 64-bit VM, Web (`dart2js`/`dart2wasm`), and `noise.glsl` agree bit-for-bit.
 //
 // Gradient lookup tables (`_gradients2D`, `_randVecs2D`, `_gradients3D`,
 // `_randVecs3D`) and the prime/hash constants are transcribed verbatim from the
@@ -452,8 +445,8 @@ class FastNoiseLite {
     final double x0 = xi - t;
     final double y0 = yi - t;
 
-    i = _i32(i * _primeX);
-    j = _i32(j * _primeY);
+    i = _imul32(i, _primeX);
+    j = _imul32(j, _primeY);
 
     double n0, n1, n2;
 
@@ -506,17 +499,17 @@ class FastNoiseLite {
     double y0 = y - j;
     double z0 = z - k;
 
-    int xNSign = (-1.0 - x0).toInt() | 1;
-    int yNSign = (-1.0 - y0).toInt() | 1;
-    int zNSign = (-1.0 - z0).toInt() | 1;
+    int xNSign = _i32((-1.0 - x0).toInt() | 1);
+    int yNSign = _i32((-1.0 - y0).toInt() | 1);
+    int zNSign = _i32((-1.0 - z0).toInt() | 1);
 
     double ax0 = xNSign * -x0;
     double ay0 = yNSign * -y0;
     double az0 = zNSign * -z0;
 
-    i = _i32(i * _primeX);
-    j = _i32(j * _primeY);
-    k = _i32(k * _primeZ);
+    i = _imul32(i, _primeX);
+    j = _imul32(j, _primeY);
+    k = _imul32(k, _primeZ);
 
     double value = 0;
     double a = (0.6 - x0 * x0) - (y0 * y0 + z0 * z0);
@@ -530,19 +523,19 @@ class FastNoiseLite {
         double b = a + ax0 + ax0;
         if (b > 1) {
           b -= 1;
-          value += (b * b) * (b * b) * _gradCoord3(seed, _i32(i - xNSign * _primeX), j, k, x0 + xNSign, y0, z0);
+          value += (b * b) * (b * b) * _gradCoord3(seed, _i32(i - _imul32(xNSign, _primeX)), j, k, x0 + xNSign, y0, z0);
         }
       } else if (ay0 > ax0 && ay0 >= az0) {
         double b = a + ay0 + ay0;
         if (b > 1) {
           b -= 1;
-          value += (b * b) * (b * b) * _gradCoord3(seed, i, _i32(j - yNSign * _primeY), k, x0, y0 + yNSign, z0);
+          value += (b * b) * (b * b) * _gradCoord3(seed, i, _i32(j - _imul32(yNSign, _primeY)), k, x0, y0 + yNSign, z0);
         }
       } else {
         double b = a + az0 + az0;
         if (b > 1) {
           b -= 1;
-          value += (b * b) * (b * b) * _gradCoord3(seed, i, j, _i32(k - zNSign * _primeZ), x0, y0, z0 + zNSign);
+          value += (b * b) * (b * b) * _gradCoord3(seed, i, j, _i32(k - _imul32(zNSign, _primeZ)), x0, y0, z0 + zNSign);
         }
       }
 
@@ -566,7 +559,7 @@ class FastNoiseLite {
       yNSign = -yNSign;
       zNSign = -zNSign;
 
-      seed = ~seed;
+      seed = _i32(~seed);
     }
 
     return value * 32.69428253173828125;
@@ -583,8 +576,8 @@ class FastNoiseLite {
     final double xi = x - i;
     final double yi = y - j;
 
-    i = _i32(i * _primeX);
-    j = _i32(j * _primeY);
+    i = _imul32(i, _primeX);
+    j = _imul32(j, _primeY);
     final int i1 = _i32(i + _primeX);
     final int j1 = _i32(j + _primeY);
 
@@ -680,9 +673,9 @@ class FastNoiseLite {
     final double yi = y - j;
     final double zi = z - k;
 
-    i = _i32(i * _primeX);
-    j = _i32(j * _primeY);
-    k = _i32(k * _primeZ);
+    i = _imul32(i, _primeX);
+    j = _imul32(j, _primeY);
+    k = _imul32(k, _primeZ);
     final int seed2 = _i32(seed + 1293373);
 
     final int xNMask = (-0.5 - xi).toInt();
@@ -713,17 +706,21 @@ class FastNoiseLite {
     value +=
         (a1 * a1) * (a1 * a1) * _gradCoord3(seed2, _i32(i + _primeX), _i32(j + _primeY), _i32(k + _primeZ), x1, y1, z1);
 
-    final double xAFlipMask0 = ((xNMask | 1) << 1) * x1;
-    final double yAFlipMask0 = ((yNMask | 1) << 1) * y1;
-    final double zAFlipMask0 = ((zNMask | 1) << 1) * z1;
-    final double xAFlipMask1 = (-2 - (xNMask << 2)) * x1 - 1.0;
-    final double yAFlipMask1 = (-2 - (yNMask << 2)) * y1 - 1.0;
-    final double zAFlipMask1 = (-2 - (zNMask << 2)) * z1 - 1.0;
+    final int xNFlip = _i32(xNMask | 1);
+    final int yNFlip = _i32(yNMask | 1);
+    final int zNFlip = _i32(zNMask | 1);
+
+    final double xAFlipMask0 = (xNFlip * 2) * x1;
+    final double yAFlipMask0 = (yNFlip * 2) * y1;
+    final double zAFlipMask0 = (zNFlip * 2) * z1;
+    final double xAFlipMask1 = (-2 - (xNMask * 4)) * x1 - 1.0;
+    final double yAFlipMask1 = (-2 - (yNMask * 4)) * y1 - 1.0;
+    final double zAFlipMask1 = (-2 - (zNMask * 4)) * z1 - 1.0;
 
     bool skip5 = false;
     final double a2 = xAFlipMask0 + a0;
     if (a2 > 0) {
-      final double x2 = x0 - (xNMask | 1);
+      final double x2 = x0 - xNFlip;
       final double y2 = y0;
       final double z2 = z0;
       value +=
@@ -742,8 +739,8 @@ class FastNoiseLite {
       final double a3 = yAFlipMask0 + zAFlipMask0 + a0;
       if (a3 > 0) {
         final double x3 = x0;
-        final double y3 = y0 - (yNMask | 1);
-        final double z3 = z0 - (zNMask | 1);
+        final double y3 = y0 - yNFlip;
+        final double z3 = z0 - zNFlip;
         value +=
             (a3 * a3) *
             (a3 * a3) *
@@ -760,13 +757,13 @@ class FastNoiseLite {
 
       final double a4 = xAFlipMask1 + a1;
       if (a4 > 0) {
-        final double x4 = (xNMask | 1) + x1;
+        final double x4 = xNFlip + x1;
         final double y4 = y1;
         final double z4 = z1;
         value +=
             (a4 * a4) *
             (a4 * a4) *
-            _gradCoord3(seed2, _i32(i + (xNMask & (_primeX * 2))), _i32(j + _primeY), _i32(k + _primeZ), x4, y4, z4);
+            _gradCoord3(seed2, _i32(i + (xNMask & (_primeX << 1))), _i32(j + _primeY), _i32(k + _primeZ), x4, y4, z4);
         skip5 = true;
       }
     }
@@ -775,7 +772,7 @@ class FastNoiseLite {
     final double a6 = yAFlipMask0 + a0;
     if (a6 > 0) {
       final double x6 = x0;
-      final double y6 = y0 - (yNMask | 1);
+      final double y6 = y0 - yNFlip;
       final double z6 = z0;
       value +=
           (a6 * a6) *
@@ -792,9 +789,9 @@ class FastNoiseLite {
     } else {
       final double a7 = xAFlipMask0 + zAFlipMask0 + a0;
       if (a7 > 0) {
-        final double x7 = x0 - (xNMask | 1);
+        final double x7 = x0 - xNFlip;
         final double y7 = y0;
-        final double z7 = z0 - (zNMask | 1);
+        final double z7 = z0 - zNFlip;
         value +=
             (a7 * a7) *
             (a7 * a7) *
@@ -812,7 +809,7 @@ class FastNoiseLite {
       final double a8 = yAFlipMask1 + a1;
       if (a8 > 0) {
         final double x8 = x1;
-        final double y8 = (yNMask | 1) + y1;
+        final double y8 = yNFlip + y1;
         final double z8 = z1;
         value +=
             (a8 * a8) *
@@ -827,7 +824,7 @@ class FastNoiseLite {
     if (aA > 0) {
       final double xA = x0;
       final double yA = y0;
-      final double zA = z0 - (zNMask | 1);
+      final double zA = z0 - zNFlip;
       value +=
           (aA * aA) *
           (aA * aA) *
@@ -843,8 +840,8 @@ class FastNoiseLite {
     } else {
       final double aB = xAFlipMask0 + yAFlipMask0 + a0;
       if (aB > 0) {
-        final double xB = x0 - (xNMask | 1);
-        final double yB = y0 - (yNMask | 1);
+        final double xB = x0 - xNFlip;
+        final double yB = y0 - yNFlip;
         final double zB = z0;
         value +=
             (aB * aB) *
@@ -864,7 +861,7 @@ class FastNoiseLite {
       if (aC > 0) {
         final double xC = x1;
         final double yC = y1;
-        final double zC = (zNMask | 1) + z1;
+        final double zC = zNFlip + z1;
         value +=
             (aC * aC) *
             (aC * aC) *
@@ -877,8 +874,8 @@ class FastNoiseLite {
       final double a5 = yAFlipMask1 + zAFlipMask1 + a1;
       if (a5 > 0) {
         final double x5 = x1;
-        final double y5 = (yNMask | 1) + y1;
-        final double z5 = (zNMask | 1) + z1;
+        final double y5 = yNFlip + y1;
+        final double z5 = zNFlip + z1;
         value +=
             (a5 * a5) *
             (a5 * a5) *
@@ -897,15 +894,15 @@ class FastNoiseLite {
     if (!skip9) {
       final double a9 = xAFlipMask1 + zAFlipMask1 + a1;
       if (a9 > 0) {
-        final double x9 = (xNMask | 1) + x1;
+        final double x9 = xNFlip + x1;
         final double y9 = y1;
-        final double z9 = (zNMask | 1) + z1;
+        final double z9 = zNFlip + z1;
         value +=
             (a9 * a9) *
             (a9 * a9) *
             _gradCoord3(
               seed2,
-              _i32(i + (xNMask & (_primeX * 2))),
+              _i32(i + (xNMask & (_primeX << 1))),
               _i32(j + _primeY),
               _i32(k + (zNMask & (_primeZ << 1))),
               x9,
@@ -918,8 +915,8 @@ class FastNoiseLite {
     if (!skipD) {
       final double aD = xAFlipMask1 + yAFlipMask1 + a1;
       if (aD > 0) {
-        final double xD = (xNMask | 1) + x1;
-        final double yD = (yNMask | 1) + y1;
+        final double xD = xNFlip + x1;
+        final double yD = yNFlip + y1;
         final double zD = z1;
         value +=
             (aD * aD) *
@@ -951,8 +948,8 @@ class FastNoiseLite {
 
     final double cellularJitter = 0.43701595 * cellularJitterModifier;
 
-    int xPrimed = _i32((xr - 1) * _primeX);
-    final int yPrimedBase = _i32((yr - 1) * _primeY);
+    int xPrimed = _imul32(xr - 1, _primeX);
+    final int yPrimedBase = _imul32(yr - 1, _primeY);
 
     switch (cellularDistanceFunction) {
       case CellularDistanceFunction.euclidean:
@@ -1065,9 +1062,9 @@ class FastNoiseLite {
 
     final double cellularJitter = 0.39614353 * cellularJitterModifier;
 
-    int xPrimed = _i32((xr - 1) * _primeX);
-    final int yPrimedBase = _i32((yr - 1) * _primeY);
-    final int zPrimedBase = _i32((zr - 1) * _primeZ);
+    int xPrimed = _imul32(xr - 1, _primeX);
+    final int yPrimedBase = _imul32(yr - 1, _primeY);
+    final int zPrimedBase = _imul32(zr - 1, _primeZ);
 
     switch (cellularDistanceFunction) {
       case CellularDistanceFunction.euclidean:
@@ -1202,8 +1199,8 @@ class FastNoiseLite {
     final double xs = _interpQuintic(xd0);
     final double ys = _interpQuintic(yd0);
 
-    x0 = _i32(x0 * _primeX);
-    y0 = _i32(y0 * _primeY);
+    x0 = _imul32(x0, _primeX);
+    y0 = _imul32(y0, _primeY);
     final int x1 = _i32(x0 + _primeX);
     final int y1 = _i32(y0 + _primeY);
 
@@ -1229,9 +1226,9 @@ class FastNoiseLite {
     final double ys = _interpQuintic(yd0);
     final double zs = _interpQuintic(zd0);
 
-    x0 = _i32(x0 * _primeX);
-    y0 = _i32(y0 * _primeY);
-    z0 = _i32(z0 * _primeZ);
+    x0 = _imul32(x0, _primeX);
+    y0 = _imul32(y0, _primeY);
+    z0 = _imul32(z0, _primeZ);
     final int x1 = _i32(x0 + _primeX);
     final int y1 = _i32(y0 + _primeY);
     final int z1 = _i32(z0 + _primeZ);
@@ -1272,8 +1269,8 @@ class FastNoiseLite {
     final double xs = _interpHermite(x - x0);
     final double ys = _interpHermite(y - y0);
 
-    x0 = _i32(x0 * _primeX);
-    y0 = _i32(y0 * _primeY);
+    x0 = _imul32(x0, _primeX);
+    y0 = _imul32(y0, _primeY);
     final int x1 = _i32(x0 + _primeX);
     final int y1 = _i32(y0 + _primeY);
 
@@ -1292,9 +1289,9 @@ class FastNoiseLite {
     final double ys = _interpHermite(y - y0);
     final double zs = _interpHermite(z - z0);
 
-    x0 = _i32(x0 * _primeX);
-    y0 = _i32(y0 * _primeY);
-    z0 = _i32(z0 * _primeZ);
+    x0 = _imul32(x0, _primeX);
+    y0 = _imul32(y0, _primeY);
+    z0 = _imul32(z0, _primeZ);
     final int x1 = _i32(x0 + _primeX);
     final int y1 = _i32(y0 + _primeY);
     final int z1 = _i32(z0 + _primeZ);
@@ -1512,8 +1509,8 @@ class FastNoiseLite {
     final double xs = _interpHermite(xf - x0);
     final double ys = _interpHermite(yf - y0);
 
-    x0 = _i32(x0 * _primeX);
-    y0 = _i32(y0 * _primeY);
+    x0 = _imul32(x0, _primeX);
+    y0 = _imul32(y0, _primeY);
     final int x1 = _i32(x0 + _primeX);
     final int y1 = _i32(y0 + _primeY);
 
@@ -1557,9 +1554,9 @@ class FastNoiseLite {
     final double ys = _interpHermite(yf - y0);
     final double zs = _interpHermite(zf - z0);
 
-    x0 = _i32(x0 * _primeX);
-    y0 = _i32(y0 * _primeY);
-    z0 = _i32(z0 * _primeZ);
+    x0 = _imul32(x0, _primeX);
+    y0 = _imul32(y0, _primeY);
+    z0 = _imul32(z0, _primeZ);
     final int x1 = _i32(x0 + _primeX);
     final int y1 = _i32(y0 + _primeY);
     final int z1 = _i32(z0 + _primeZ);
@@ -1630,8 +1627,8 @@ class FastNoiseLite {
     final double x0 = xi - t;
     final double y0 = yi - t;
 
-    i = _i32(i * _primeX);
-    j = _i32(j * _primeY);
+    i = _imul32(i, _primeX);
+    j = _imul32(j, _primeY);
 
     double vx = 0;
     double vy = 0;
@@ -1713,17 +1710,17 @@ class FastNoiseLite {
     double y0 = y - j;
     double z0 = z - k;
 
-    int xNSign = (-x0 - 1.0).toInt() | 1;
-    int yNSign = (-y0 - 1.0).toInt() | 1;
-    int zNSign = (-z0 - 1.0).toInt() | 1;
+    int xNSign = _i32((-x0 - 1.0).toInt() | 1);
+    int yNSign = _i32((-y0 - 1.0).toInt() | 1);
+    int zNSign = _i32((-z0 - 1.0).toInt() | 1);
 
     double ax0 = xNSign * -x0;
     double ay0 = yNSign * -y0;
     double az0 = zNSign * -z0;
 
-    i = _i32(i * _primeX);
-    j = _i32(j * _primeY);
-    k = _i32(k * _primeZ);
+    i = _imul32(i, _primeX);
+    j = _imul32(j, _primeY);
+    k = _imul32(k, _primeZ);
 
     double vx = 0;
     double vy = 0;
@@ -1752,15 +1749,15 @@ class FastNoiseLite {
       if (ax0 >= ay0 && ax0 >= az0) {
         x1 += xNSign;
         b = b + ax0 + ax0;
-        i1 = _i32(i1 - xNSign * _primeX);
+        i1 = _i32(i1 - _imul32(xNSign, _primeX));
       } else if (ay0 > ax0 && ay0 >= az0) {
         y1 += yNSign;
         b = b + ay0 + ay0;
-        j1 = _i32(j1 - yNSign * _primeY);
+        j1 = _i32(j1 - _imul32(yNSign, _primeY));
       } else {
         z1 += zNSign;
         b = b + az0 + az0;
-        k1 = _i32(k1 - zNSign * _primeZ);
+        k1 = _i32(k1 - _imul32(zNSign, _primeZ));
       }
 
       if (b > 1) {
@@ -1810,8 +1807,25 @@ class FastNoiseLite {
 ///
 /// FastNoiseLite's hashing depends on 32-bit two's-complement overflow. Dart
 /// ints are 64-bit on native and 53-bit doubles on the web, so every multiply
-/// and add in the hashing path is funneled through this so native and web agree.
+/// and add in the hashing path is funneled through [_imul32] and this so
+/// native and web agree.
+@pragma('vm:prefer-inline')
+@pragma('dart2js:tryInline')
+@pragma('wasm:prefer-inline')
 int _i32(int v) => v.toSigned(32);
+
+/// Signed 32-bit multiply split into 16-bit halves so intermediate products
+/// remain exact on JS `double` (`< 2^53`) and match 64-bit native wraparound.
+@pragma('vm:prefer-inline')
+@pragma('dart2js:tryInline')
+@pragma('wasm:prefer-inline')
+int _imul32(int a, int b) {
+  final aLo = a & 0xFFFF;
+  final aHi = (a >>> 16) & 0xFFFF;
+  final bLo = b & 0xFFFF;
+  final bHi = (b >>> 16) & 0xFFFF;
+  return (aLo * bLo + (((aHi * bLo + aLo * bHi) & 0xFFFF) * 0x10000)).toSigned(32);
+}
 
 // --- Math helpers ----------------------------------------------------------
 
@@ -1842,20 +1856,20 @@ const int _primeZ = 1720413743;
 
 int _hash2(int seed, int xPrimed, int yPrimed) {
   int hash = _i32(seed ^ xPrimed ^ yPrimed);
-  hash = _i32(hash * 0x27d4eb2d);
+  hash = _imul32(hash, 0x27d4eb2d);
   return hash;
 }
 
 int _hash3(int seed, int xPrimed, int yPrimed, int zPrimed) {
   int hash = _i32(seed ^ xPrimed ^ yPrimed ^ zPrimed);
-  hash = _i32(hash * 0x27d4eb2d);
+  hash = _imul32(hash, 0x27d4eb2d);
   return hash;
 }
 
 double _valCoord2(int seed, int xPrimed, int yPrimed) {
   int hash = _hash2(seed, xPrimed, yPrimed);
 
-  hash = _i32(hash * hash);
+  hash = _imul32(hash, hash);
   hash = _i32(hash ^ _i32(hash << 19));
   return hash * (1 / 2147483648.0);
 }
@@ -1863,7 +1877,7 @@ double _valCoord2(int seed, int xPrimed, int yPrimed) {
 double _valCoord3(int seed, int xPrimed, int yPrimed, int zPrimed) {
   int hash = _hash3(seed, xPrimed, yPrimed, zPrimed);
 
-  hash = _i32(hash * hash);
+  hash = _imul32(hash, hash);
   hash = _i32(hash ^ _i32(hash << 19));
   return hash * (1 / 2147483648.0);
 }
@@ -1875,7 +1889,7 @@ double _valCoord3(int seed, int xPrimed, int yPrimed, int zPrimed) {
 /// between native and web Dart). Use it for decisions that must never
 /// disagree between the CPU and a shader.
 /// {@category Noise}
-int noiseHash2(int seed, int x, int y) => _hash2(_i32(seed), _i32(_i32(x) * _primeX), _i32(_i32(y) * _primeY));
+int noiseHash2(int seed, int x, int y) => _hash2(_i32(seed), _imul32(x, _primeX), _imul32(y, _primeY));
 
 /// Bit-exact hashed value for the integer lattice cell ([x], [y], [z]).
 ///
@@ -1883,7 +1897,7 @@ int noiseHash2(int seed, int x, int y) => _hash2(_i32(seed), _i32(_i32(x) * _pri
 /// `NoiseHash3(ivec3(x, y, z), seed)` exactly.
 /// {@category Noise}
 int noiseHash3(int seed, int x, int y, int z) =>
-    _hash3(_i32(seed), _i32(_i32(x) * _primeX), _i32(_i32(y) * _primeY), _i32(_i32(z) * _primeZ));
+    _hash3(_i32(seed), _imul32(x, _primeX), _imul32(y, _primeY), _imul32(z, _primeZ));
 
 double _gradCoord2(int seed, int xPrimed, int yPrimed, double xd, double yd) {
   int hash = _hash2(seed, xPrimed, yPrimed);

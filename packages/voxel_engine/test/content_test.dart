@@ -241,4 +241,17 @@ void main() {
       expect(restored.has('haste'), isTrue);
     });
   });
+
+  group('MiningRules', () {
+    test('mineTime safely clamps high tier and handles empty tierSpeed', () {
+      final ore = BlockType.rgb('ore', 0.4, 0.4, 0.4, hardness: 18.0, tool: 'pick', tier: 1);
+      final superPick = ItemType.rgb('super_pick', 0.2, 0.8, 0.9, tool: 'pick', tier: 99);
+
+      const rules = MiningRules();
+      expect(rules.mineTime(ore, superPick), closeTo(18.0 / 9.0, 1e-9));
+
+      const emptySpeedRules = MiningRules(tierSpeed: []);
+      expect(emptySpeedRules.mineTime(ore, superPick), closeTo(18.0, 1e-9));
+    });
+  });
 }
