@@ -3,14 +3,13 @@ import 'package:voxel_engine/src/core/voxel_model.dart';
 import 'package:voxel_engine/src/worker/voxel_worker.dart';
 import 'package:test/test.dart';
 
-VoxelMeshJob job(VoxelModel model, {bool rounded = false, bool seamBackingEnabled = true}) => VoxelMeshJob(
+VoxelMeshJob job(VoxelModel model, {bool rounded = false}) => VoxelMeshJob(
   region: (x: 0, y: 0, z: 0),
   chunks: model.regionChunks((x: 0, y: 0, z: 0), voxelRegionSize),
   width: model.width,
   height: model.height,
   depth: model.depth,
   rounded: rounded,
-  seamBackingEnabled: seamBackingEnabled,
 );
 
 List<List<double>> records(List<VoxelMeshPart> parts) => [for (final part in parts) part.records.toList()];
@@ -50,23 +49,6 @@ void main() {
     expect(records(await worker.mesh(job(replacement))), records(meshVoxelRegion(job(replacement))));
     replacement.setBlock(0, 0, 0, 0);
     expect(await worker.mesh(job(replacement)), isEmpty);
-  });
-
-  test('worker snapshots the backing flag independently of reused chunk data', () async {
-    final worker = await VoxelWorker.start();
-    addTearDown(worker.dispose);
-    final model = VoxelModel(width: 2, height: 1, depth: 1)
-      ..setBlock(0, 0, 0, 0xFFFFFFFF)
-      ..setBlock(1, 0, 0, 0xFFFFFFFF);
-    for (final enabled in [true, false, true]) {
-      final input = job(model, rounded: true, seamBackingEnabled: enabled);
-      final expected = meshVoxelRegion(input);
-      final result = await worker.mesh(input);
-      expect(result.map((part) => part.kind), expected.map((part) => part.kind));
-      expect(records(result), records(expected));
-      expect(result.any((part) => part.kind == VoxelMeshKind.backingFaces), enabled);
-    }
-    expect(worker.measurementStats['workerInputCacheHits'], greaterThan(0));
   });
 
   test('busy and disposed workers reject work and finish pending futures', () async {

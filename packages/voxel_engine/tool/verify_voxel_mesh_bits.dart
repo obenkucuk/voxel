@@ -80,34 +80,30 @@ void main() {
   for (final fixture in fixtures) {
     final model = fixture.model;
     for (final rounded in [false, true]) {
-      for (final backing in [false, true]) {
-        for (final step in [1, 4, 16, 32]) {
-          final parts = <VoxelMeshPart>[];
-          for (final region in regions(model, backing)) {
-            parts.addAll(
-              meshVoxelRegion(
-                VoxelMeshJob(
-                  region: region,
-                  chunks: model.regionChunks(region, voxelRegionSize),
-                  width: model.width,
-                  height: model.height,
-                  depth: model.depth,
-                  step: step,
-                  rounded: rounded,
-                  seamBackingEnabled: backing,
-                ),
+      for (final step in [1, 4, 16, 32]) {
+        final parts = <VoxelMeshPart>[];
+        for (final region in regions(model, false)) {
+          parts.addAll(
+            meshVoxelRegion(
+              VoxelMeshJob(
+                region: region,
+                chunks: model.regionChunks(region, voxelRegionSize),
+                width: model.width,
+                height: model.height,
+                depth: model.depth,
+                step: step,
+                rounded: rounded,
               ),
-            );
-            jobs++;
-          }
-          results.add({
-            'fixture': fixture.name,
-            'rounded': rounded,
-            'backing': backing,
-            'step': step,
-            'hash': signature(parts),
-          });
+            ),
+          );
+          jobs++;
         }
+        results.add({
+          'fixture': fixture.name,
+          'rounded': rounded,
+          'step': step,
+          'hash': signature(parts),
+        });
       }
     }
   }

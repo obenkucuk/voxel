@@ -8,8 +8,8 @@ void main() {
   const far = (x: 1, y: 1, z: 1);
   VoxelMeshInvalidation plan(List<VoxelCell>? cells, {Set<ChunkKey> chunks = const {chunk}}) =>
       VoxelMeshInvalidation(model, VoxelChange(chunks: chunks, cells: cells));
-  Set<ChunkKey> affected(VoxelMeshInvalidation p, int step, {bool rounded = true, bool backing = true}) =>
-      p.regions.where((r) => p.affects(r, step: step, rounded: rounded, backing: backing)).toSet();
+  Set<ChunkKey> affected(VoxelMeshInvalidation p, int step, {bool rounded = true}) =>
+      p.regions.where((r) => p.affects(r, step: step, rounded: rounded)).toSet();
 
   test('precise edits keep discovery broad but restrict actual mesh inputs', () {
     final p = plan([(x: 20, y: 20, z: 20)]);
@@ -27,17 +27,16 @@ void main() {
     expect(affected(plan([(x: 0, y: 0, z: 0)], chunks: {(x: 0, y: 0, z: 0)}), 1), {(x: 0, y: 0, z: 0)});
   });
 
-  test('rounded and backed coarse samples use their complete LOD halo', () {
+  test('rounded coarse samples use their complete LOD halo', () {
     for (final step in [1, 2, 4, 8, 16]) {
       final inside = plan([(x: 32 - step, y: 20, z: 20)]);
       final outside = plan([(x: 31 - step, y: 20, z: 20)], chunks: {VoxelModel.chunkOf(31 - step, 20, 20)});
-      expect(inside.affects((x: 1, y: 0, z: 0), step: step, rounded: true, backing: false), isTrue);
-      expect(outside.affects((x: 1, y: 0, z: 0), step: step, rounded: true, backing: false), isFalse);
+      expect(inside.affects((x: 1, y: 0, z: 0), step: step, rounded: true), isTrue);
+      expect(outside.affects((x: 1, y: 0, z: 0), step: step, rounded: true), isFalse);
     }
     final p = plan([(x: 20, y: 20, z: 20)]);
-    expect(p.affects(far, step: 32, rounded: false, backing: false), isFalse);
-    expect(p.affects(far, step: 32, rounded: false, backing: true), isTrue);
-    expect(p.affects(far, step: 32, rounded: true, backing: false), isTrue);
+    expect(p.affects(far, step: 32, rounded: false), isFalse);
+    expect(p.affects(far, step: 32, rounded: true), isTrue);
   });
 
   test('unknown oversized and structurally incomplete cell lists fall back', () {

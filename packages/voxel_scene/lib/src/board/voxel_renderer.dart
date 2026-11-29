@@ -102,7 +102,7 @@ class VoxelRenderer {
     onWorkAvailable();
   }
 
-  int get _maxDetailStep => shape.cornerRadius > 0 || shape.hasBacking ? 16 : 32;
+  int get _maxDetailStep => shape.cornerRadius > 0 ? 16 : 32;
   int _residentBytes = 0;
   int _lodBias = 0;
   int _evictions = 0, _discardedJobs = 0, _peakMeshBytes = 0;
@@ -272,18 +272,7 @@ class VoxelRenderer {
   void _syncRegions() {
     final wanted = <ChunkKey>{};
     for (final key in model.chunkKeys) {
-      final x = key.x >> 1, y = key.y >> 1, z = key.z >> 1;
-      // Partial junctions may have support only in positive neighbors. Their
-      // lower owning region must exist even when it has no occupied cube.
-      for (var ry = shape.hasBacking && key.y.isEven ? y - 1 : y; ry <= y; ry++) {
-        for (var rz = shape.hasBacking && key.z.isEven ? z - 1 : z; rz <= z; rz++) {
-          for (var rx = shape.hasBacking && key.x.isEven ? x - 1 : x; rx <= x; rx++) {
-            if (rx >= 0 && ry >= 0 && rz >= 0) {
-              wanted.add((x: rx, y: ry, z: rz));
-            }
-          }
-        }
-      }
+      wanted.add((x: key.x >> 1, y: key.y >> 1, z: key.z >> 1));
     }
     for (final key in _regions.keys.toList()) {
       if (wanted.contains(key)) continue;
@@ -299,10 +288,9 @@ class VoxelRenderer {
 
   bool _regionNeeded(ChunkKey key) {
     if (key.x < 0 || key.y < 0 || key.z < 0) return false;
-    final n = shape.hasBacking ? 3 : 2;
-    for (var dy = 0; dy < n; dy++) {
-      for (var dz = 0; dz < n; dz++) {
-        for (var dx = 0; dx < n; dx++) {
+    for (var dy = 0; dy < 2; dy++) {
+      for (var dz = 0; dz < 2; dz++) {
+        for (var dx = 0; dx < 2; dx++) {
           if (model.hasChunk((x: key.x * 2 + dx, y: key.y * 2 + dy, z: key.z * 2 + dz))) {
             return true;
           }
@@ -347,7 +335,6 @@ class VoxelRenderer {
             key,
             step: _invalidationStep(region),
             rounded: shape.cornerRadius > 0,
-            backing: shape.hasBacking,
           )) {
             _dirty(region);
           }
@@ -371,16 +358,14 @@ class VoxelRenderer {
     return step;
   }
 
-  /// Update positive radius through uniforms. Crossing radius zero or toggling
-  /// backing changes topology and expires stale worker jobs and staged uploads
-  /// through the region revision.
+  /// Update positive radius through uniforms. Crossing radius zero changes
+  /// topology and expires stale worker jobs and staged uploads through the
+  /// region revision.
   void setShape(VoxelBlockShape value) {
     if (_shape == value) {
       return;
     }
-    final topologyChanged =
-        (_shape.cornerRadius > 0) != (value.cornerRadius > 0) ||
-        _shape.seamBackingEnabled != value.seamBackingEnabled;
+    final topologyChanged = (_shape.cornerRadius > 0) != (value.cornerRadius > 0);
     _shape = value;
     if (topologyChanged) {
       _lodRecoveryBlocked = false;
@@ -449,7 +434,7 @@ class VoxelRenderer {
       value.parameters
         ..setFloat('rounded_surface', roundingShading ? 1 : 0)
         ..setFloat('core_fraction', _jointShadingEnabled ? 1 / shape.pitch : 1)
-        ..setColor('filler_color', const Color(voxelFillerColor));
+        ..setColor('filler_color', const Color(0xFF48505A));
     }
   }
 
@@ -667,7 +652,6 @@ class VoxelRenderer {
         step: step,
         renderColors: renderColors,
         rounded: shape.cornerRadius > 0,
-        seamBackingEnabled: shape.seamBackingEnabled,
       );
       _profileJobSetupMicros += preparationNowMicros() - setupStart;
       _profileDispatches++;

@@ -141,12 +141,10 @@ extension _VoxelRendererUploads on VoxelRenderer {
           upload.nextPart++;
           final partStart = watch.elapsedMicroseconds;
           final meshGeometry = geometry.create(part, optimized: _optimizedJoints, radius: shape.cornerRadius);
-          final castsShadow =
-              part.kind != VoxelMeshKind.backingFaces && part.kind != VoxelMeshKind.backingCaps;
           upload.node.add(
             Node(mesh: _createPartMesh(meshGeometry))
               ..shadowStatic = true
-              ..shadowCastingMode = castsShadow ? ShadowCastingMode.on : ShadowCastingMode.off,
+              ..shadowCastingMode = ShadowCastingMode.on,
           );
           final partMicros = watch.elapsedMicroseconds - partStart;
           if (part.gpuBytes > 0 && partMicros > 0) {

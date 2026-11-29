@@ -95,19 +95,6 @@ void main() {
     expect(shape.rayEntry(vm.Vector3(0.5, 0.5, 1.5), vm.Vector3(1, 0, 0)), closeTo(3.5, 1e-6));
   });
 
-  test('analytical backingCap matches backingJunctionTemplate planes and normals', () {
-    final bounds = vm.Aabb3.minMax(vm.Vector3(2.2, 0.2, 0.2), vm.Vector3(2.8, 0.8, 0.8));
-    for (var mask = 1; mask < 255; mask++) {
-      final template = backingJunctionTemplate(mask);
-      if (template == null) continue;
-      final cap = VoxelAnalyticalShape.backingCap(bounds, mask);
-      expect(cap.bounds.min, bounds.min);
-      expect(cap.bounds.max, bounds.max);
-      final origin = bounds.center - vm.Vector3(2, 0, 0);
-      cap.rayEntry(origin, vm.Vector3(1, 0, 0));
-    }
-  });
-
   test('VoxelShapeBvh matches brute-force slab and shape checks across 500 random rays', () {
     final random = math.Random(99);
     final boxes = <vm.Aabb3>[

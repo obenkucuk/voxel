@@ -606,7 +606,6 @@ class _Worker extends Worker {
           job.step,
           job.renderColors,
           job.rounded,
-          job.seamBackingEnabled,
           [for (final key in input.chunks.keys) encodeChunkKey(key)],
           updates,
           evictions,

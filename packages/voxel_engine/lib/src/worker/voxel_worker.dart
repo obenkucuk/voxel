@@ -72,7 +72,6 @@ class VoxelWorker {
         step: job.step,
         renderColors: job.renderColors.isEmpty ? const {} : Map.of(job.renderColors),
         rounded: job.rounded,
-        seamBackingEnabled: job.seamBackingEnabled,
       ),
       chunks,
     );

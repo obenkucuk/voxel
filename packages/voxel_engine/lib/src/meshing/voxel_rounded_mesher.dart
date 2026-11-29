@@ -1,9 +1,13 @@
 part of 'voxel_mesher.dart';
 
 /// Rounded facades expose grooves between otherwise buried cells. Emit boxes
-/// in bounded region batches. Their separate inset backing closes supported
-/// seam channels without extending the facade boxes.
-List<VoxelMeshPart> _meshRoundedRegion(VoxelMeshJob job, _CompositeScratch scratch, {_RegionMeshCache? cache}) {
+/// in bounded region batches.
+List<VoxelMeshPart> _meshRoundedRegion(
+  VoxelMeshJob job,
+  _CompositeScratch scratch, {
+  _RegionMeshCache? cache,
+  bool blocksLoaded = false,
+}) {
   final cubes = _MeshWriter(job.renderColors, kind: VoxelMeshKind.roundedCubes);
   // Snapshot neighborhoods have a 16-cell halo. Larger rounded samples
   // would miss neighbor occupancy beyond that halo.
@@ -14,8 +18,7 @@ List<VoxelMeshPart> _meshRoundedRegion(VoxelMeshJob job, _CompositeScratch scrat
   final slices = cache?.roundedSlices;
   final dirtySlices = cache?.dirtyRoundedSlices;
   final useSliceCache = cache != null && slices != null && dirtySlices != null && step == 1;
-  if (!job.seamBackingEnabled) {
-    scratch._expandedOwner = null;
+  if (!blocksLoaded) {
     if (step == 1) {
       scratch.loadBlocksOnly(job);
     } else {
@@ -46,15 +49,13 @@ List<VoxelMeshPart> _meshRoundedRegion(VoxelMeshJob job, _CompositeScratch scrat
         final sz = (job.depth - oz - z).clamp(1, step);
         final position = x | (y << 5) | (z << 10);
         final size = sx | (sy << 6) | (sz << 12);
-        final enclosed = job.seamBackingEnabled && roundedCellEnclosed(blocks, x, y, z, step);
-        if (!enclosed) {
-          sliceWriter.record(position, size, (job.renderColors[color] ?? color) & 0xFFFFFF);
-        }
+        sliceWriter.record(position, size, (job.renderColors[color] ?? color) & 0xFFFFFF);
       }
     }
     if (useSliceCache) {
       final parts = sliceWriter.finish();
       slices[y] = parts;
+      cache.rebuiltSlices++;
       cubes.append(parts);
     }
   }

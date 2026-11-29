@@ -15,7 +15,6 @@ class VoxelMeshJob {
     this.step = 1,
     this.renderColors = const {},
     this.rounded = false,
-    this.seamBackingEnabled = true,
   }) : _baseCx = region.x * 2 - 1,
        _baseCy = region.y * 2 - 1,
        _baseCz = region.z * 2 - 1 {
@@ -40,7 +39,7 @@ class VoxelMeshJob {
   final int width, height, depth;
   final int step;
   final Map<int, int> renderColors;
-  final bool rounded, seamBackingEnabled;
+  final bool rounded;
 
   // A complete 4³ chunk neighborhood covers the region and every rounded
   // sample up to step 16. Check its keys and board bounds too: supplied chunks
@@ -99,7 +98,7 @@ class VoxelMeshJob {
 
 /// One xyz/normal, extents and RGB record per greedy face: 12 bytes.
 /// The vertex shader expands a shared quad without per-vertex duplicates.
-enum VoxelMeshKind { faces, roundedCubes, backingFaces, backingCaps }
+enum VoxelMeshKind { faces, roundedCubes }
 
 class VoxelMeshPart {
   VoxelMeshPart(this.records, {this.kind = VoxelMeshKind.faces});
@@ -110,14 +109,13 @@ class VoxelMeshPart {
   int get faceCount =>
       count *
       switch (kind) {
-        VoxelMeshKind.faces || VoxelMeshKind.backingFaces || VoxelMeshKind.backingCaps => 1,
+        VoxelMeshKind.faces => 1,
         VoxelMeshKind.roundedCubes => 62,
       };
   int get triangleCount =>
       count *
       switch (kind) {
-        VoxelMeshKind.faces || VoxelMeshKind.backingFaces => 2,
+        VoxelMeshKind.faces => 2,
         VoxelMeshKind.roundedCubes => 92,
-        VoxelMeshKind.backingCaps => 1,
       };
 }

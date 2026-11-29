@@ -4,9 +4,8 @@ import 'dart:typed_data';
 import 'package:vector_math/vector_math.dart' as vm;
 
 import 'rounded_box_template.dart';
-import 'voxel_backing_junction.dart';
 
-enum _AnalyticalKind { box, roundedBox, boxes, backingCap }
+enum _AnalyticalKind { box, roundedBox, boxes }
 
 /// Precomputed unique facet normals & offsets of `roundedBoxTemplate`.
 final Float64List _roundedFacetData = _buildRoundedFacetData();
@@ -96,7 +95,6 @@ final class VoxelAnalyticalShape {
       box.max.z,
       r,
       null,
-      0,
     );
   }
 
@@ -135,7 +133,6 @@ final class VoxelAnalyticalShape {
       maxZ,
       0.0,
       coords,
-      0,
     );
   }
 
@@ -153,24 +150,6 @@ final class VoxelAnalyticalShape {
     ]);
   }
 
-  /// Convex partial junction cap derived analytically from `backingJunctionTemplate(mask)`.
-  factory VoxelAnalyticalShape.backingCap(vm.Aabb3 bounds, int mask) {
-    if (mask == 255) return VoxelAnalyticalShape.box(bounds);
-    return VoxelAnalyticalShape._(
-      _AnalyticalKind.backingCap,
-      vm.Aabb3.minMax(bounds.min.clone(), bounds.max.clone()),
-      bounds.min.x,
-      bounds.min.y,
-      bounds.min.z,
-      bounds.max.x,
-      bounds.max.y,
-      bounds.max.z,
-      0.0,
-      null,
-      mask,
-    );
-  }
-
   VoxelAnalyticalShape._box(
     vm.Aabb3 bounds,
     double minX,
@@ -180,7 +159,7 @@ final class VoxelAnalyticalShape {
     double maxY,
     double maxZ,
     double radius,
-  ) : this._(_AnalyticalKind.box, bounds, minX, minY, minZ, maxX, maxY, maxZ, radius, null, 0);
+  ) : this._(_AnalyticalKind.box, bounds, minX, minY, minZ, maxX, maxY, maxZ, radius, null);
 
   VoxelAnalyticalShape._(
     this._kind,
@@ -193,7 +172,6 @@ final class VoxelAnalyticalShape {
     this._maxZ,
     this._radius,
     this._boxes,
-    this.junctionMask,
   ) : _scratchIntervals = _boxes == null ? null : Float64List(_boxes.length ~/ 3);
 
   final _AnalyticalKind _kind;
@@ -204,9 +182,6 @@ final class VoxelAnalyticalShape {
   final double _radius;
   final Float64List? _boxes;
   final Float64List? _scratchIntervals;
-
-  /// Non-zero for partial backing junction caps (`1..254`).
-  final int junctionMask;
 
   /// Corner radius used when constructed via [VoxelAnalyticalShape.roundedBox].
   double get radius => _radius;
@@ -393,42 +368,6 @@ final class VoxelAnalyticalShape {
           t = insideExit;
         }
         return t <= maxDistance ? t : null;
-
-      case _AnalyticalKind.backingCap:
-        final broad = _slabInterval(_minX, _minY, _minZ, _maxX, _maxY, _maxZ, ox, oy, oz, dx, dy, dz);
-        if (broad == null || broad.$2 < 0) return null;
-        final template = backingJunctionTemplate(junctionMask);
-        if (template == null) return null;
-        double? nearest;
-        for (final tri in template.triangles) {
-          final ax = (tri.a & 1) == 0 ? _minX : _maxX;
-          final ay = (tri.a & 2) == 0 ? _minY : _maxY;
-          final az = (tri.a & 4) == 0 ? _minZ : _maxZ;
-          final bx = (tri.b & 1) == 0 ? _minX : _maxX;
-          final by = (tri.b & 2) == 0 ? _minY : _maxY;
-          final bz = (tri.b & 4) == 0 ? _minZ : _maxZ;
-          final cx = (tri.c & 1) == 0 ? _minX : _maxX;
-          final cy = (tri.c & 2) == 0 ? _minY : _maxY;
-          final cz = (tri.c & 4) == 0 ? _minZ : _maxZ;
-          final ux = bx - ax, uy = by - ay, uz = bz - az;
-          final vx = cx - ax, vy = cy - ay, vz = cz - az;
-          final nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-          if (nx * nx + ny * ny + nz * nz <= 1e-20) continue;
-          final hx = dy * vz - dz * vy, hy = dz * vx - dx * vz, hz = dx * vy - dy * vx;
-          final det = ux * hx + uy * hy + uz * hz;
-          if (det.abs() < 1e-12) continue;
-          final sx = ox - ax, sy = oy - ay, sz = oz - az;
-          final u = (sx * hx + sy * hy + sz * hz) / det;
-          if (u < -1e-8 || u > 1 + 1e-8) continue;
-          final qx = sy * uz - sz * uy, qy = sz * ux - sx * uz, qz = sx * uy - sy * ux;
-          final v = (dx * qx + dy * qy + dz * qz) / det;
-          if (v < -1e-8 || u + v > 1 + 1e-8) continue;
-          final t = (vx * qx + vy * qy + vz * qz) / det;
-          if (t >= 0 && t <= maxDistance && (nearest == null || t < nearest)) {
-            nearest = t;
-          }
-        }
-        return nearest;
     }
   }
 
@@ -444,42 +383,15 @@ final class VoxelAnalyticalShape {
   /// Outward unit face normals on axis plane `pos[axis] == coord` (useful for
   /// invariant verification without storing CPU triangle arrays).
   List<vm.Vector3> faceNormalsOnPlane(int axis, double coord, {double eps = 1e-5}) {
-    if (_kind != _AnalyticalKind.backingCap) {
-      if ((bounds.min[axis] - coord).abs() < eps) {
-        final v = vm.Vector3.zero()..[axis] = -1;
-        return [v];
-      }
-      if ((bounds.max[axis] - coord).abs() < eps) {
-        final v = vm.Vector3.zero()..[axis] = 1;
-        return [v];
-      }
-      return const [];
+    if ((bounds.min[axis] - coord).abs() < eps) {
+      final v = vm.Vector3.zero()..[axis] = -1;
+      return [v];
     }
-    final template = backingJunctionTemplate(junctionMask);
-    if (template == null) return const [];
-    final out = <vm.Vector3>[];
-    for (final tri in template.triangles) {
-      double coordOf(int id) => switch (axis) {
-        0 => (id & 1) == 0 ? _minX : _maxX,
-        1 => (id & 2) == 0 ? _minY : _maxY,
-        _ => (id & 4) == 0 ? _minZ : _maxZ,
-      };
-      if ((coordOf(tri.a) - coord).abs() >= eps ||
-          (coordOf(tri.b) - coord).abs() >= eps ||
-          (coordOf(tri.c) - coord).abs() >= eps) {
-        continue;
-      }
-      vm.Vector3 pt(int id) => vm.Vector3(
-        (id & 1) == 0 ? _minX : _maxX,
-        (id & 2) == 0 ? _minY : _maxY,
-        (id & 4) == 0 ? _minZ : _maxZ,
-      );
-      final a = pt(tri.a), b = pt(tri.b), c = pt(tri.c);
-      final n = (b - a).cross(c - a);
-      if (n.length2 <= 1e-20) continue;
-      out.add(n..normalize());
+    if ((bounds.max[axis] - coord).abs() < eps) {
+      final v = vm.Vector3.zero()..[axis] = 1;
+      return [v];
     }
-    return out;
+    return const [];
   }
 
   @override
@@ -488,7 +400,6 @@ final class VoxelAnalyticalShape {
     if (other is! VoxelAnalyticalShape ||
         _kind != other._kind ||
         _radius != other._radius ||
-        junctionMask != other.junctionMask ||
         _minX != other._minX ||
         _minY != other._minY ||
         _minZ != other._minZ ||
@@ -516,7 +427,6 @@ final class VoxelAnalyticalShape {
     _maxY,
     _maxZ,
     _radius,
-    junctionMask,
     _boxes?.length,
   );
 }

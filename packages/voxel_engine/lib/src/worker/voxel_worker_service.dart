@@ -202,14 +202,14 @@ class VoxelWorkerService implements WorkerService {
   List<Object> _mesh(List args) {
     final session = _sessions.putIfAbsent(_integer(args[0]), _MeshSession.new);
     final watch = Stopwatch()..start();
-    for (final key in args[11] as List) {
+    for (final key in args[10] as List) {
       session.cache.remove(decodeChunkKey(key));
     }
-    for (final value in args[10] as List) {
+    for (final value in args[9] as List) {
       final update = value as List;
       session.cache[decodeChunkKey(update[0])] = VoxelChunkSnapshot.decode(unpackBytes(update[1] as Object));
     }
-    final keys = (args[9] as List).map(decodeChunkKey);
+    final keys = (args[8] as List).map(decodeChunkKey);
     final chunks = {for (final key in keys) key: session.cache[key]!};
     if (session.cache.length > VoxelWorkerCommand.maxCachedChunks) {
       throw StateError('Worker snapshot cache exceeded its bound.');
@@ -225,7 +225,6 @@ class VoxelWorkerService implements WorkerService {
         step: _integer(args[5]),
         renderColors: Squadron.converter.map<int, int>()(args[6]),
         rounded: args[7] as bool,
-        seamBackingEnabled: args[8] as bool,
         chunks: chunks,
       ),
     );

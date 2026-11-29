@@ -174,11 +174,10 @@ class _VoxelBatch extends Geometry {
   final VoxelMeshKind kind;
   PooledBufferLease<scene_gpu.DeviceBuffer>? _lease;
   bool _inShadowProxyPass = false;
-  late double _radius, _backingInset;
+  late double _radius;
   double get radius => _radius;
   set radius(double value) {
     _radius = value;
-    _backingInset = value.clamp(0.0, .49);
   }
 
   MeshDrawSelection drawSelector(MeshDrawContext context) => VoxelGeometry.selectRoundedDraw(
@@ -219,12 +218,8 @@ class _VoxelBatch extends Geometry {
     final activeRadius = _inShadowProxyPass ? 0.0 : radius;
     _inShadowProxyPass = false;
     _transform[16] = activeRadius;
-    _transform[17] = switch (kind) {
-      VoxelMeshKind.backingFaces => 1,
-      VoxelMeshKind.backingCaps => 2,
-      _ => 0,
-    };
-    _transform[18] = _backingInset;
+    _transform[17] = 0;
+    _transform[18] = 0;
     final slots = _slotsFor(shaderOverride ?? vertexShader);
     pass.bindUniform(slots.frameInfo, transientsBuffer.emplace(_frameBytes));
     pass.bindUniform(slots.transform, transientsBuffer.emplace(_transformBytes));

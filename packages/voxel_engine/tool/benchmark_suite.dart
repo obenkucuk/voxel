@@ -134,7 +134,6 @@ void main(List<String> args) {
             height: model.height,
             depth: model.depth,
             rounded: false,
-            seamBackingEnabled: false,
           ),
         );
         for (final p in parts) {
@@ -145,9 +144,9 @@ void main(List<String> args) {
     }),
   );
 
-  // 2. Rounded + Backing Meshing (full)
+  // 2. Rounded Meshing (full)
   results.add(
-    _measure('meshing.rounded_backing_full_48', () {
+    _measure('meshing.rounded_full_48', () {
       final mesher = VoxelMesher();
       var records = 0;
       for (final r in regions) {
@@ -159,7 +158,6 @@ void main(List<String> args) {
             height: model.height,
             depth: model.depth,
             rounded: true,
-            seamBackingEnabled: true,
           ),
         );
         for (final p in parts) {
@@ -171,6 +169,10 @@ void main(List<String> args) {
   );
 
   // 3. Incremental single-cell removal remesh (warm cache, 32 edits)
+  final allCells = model.blocks.toList();
+  final editCells = [
+    for (var i = 0; i < 32; i++) allCells[i * math.max(1, allCells.length ~/ 32)],
+  ];
   results.add(
     _measure('meshing.incremental_32_removals', () {
       final working = _cloneModel(model);
@@ -184,15 +186,11 @@ void main(List<String> args) {
             height: working.height,
             depth: working.depth,
             rounded: true,
-            seamBackingEnabled: true,
           ),
         );
       }
-      final cells = working.blocks.toList();
-      final stride = math.max(1, cells.length ~/ 32);
       var records = 0;
-      for (var i = 0; i < 32; i++) {
-        final cell = cells[i * stride];
+      for (final cell in editCells) {
         working.setBlock(cell.x, cell.y, cell.z, 0);
         final r = (x: cell.x >> 5, y: cell.y >> 5, z: cell.z >> 5);
         final parts = mesher.mesh(
@@ -203,7 +201,6 @@ void main(List<String> args) {
             height: working.height,
             depth: working.depth,
             rounded: true,
-            seamBackingEnabled: true,
           ),
         );
         for (final p in parts) {
@@ -268,10 +265,7 @@ void main(List<String> args) {
       for (final key in working.chunkKeys) {
         acc += cursor.emptySpan(key.x * 16, key.y * 16, key.z * 16);
       }
-      final cells = working.blocks.toList();
-      final stride = math.max(1, cells.length ~/ 32);
-      for (var i = 0; i < 32; i++) {
-        final cell = cells[i * stride];
+      for (final cell in editCells) {
         working.setBlock(cell.x, cell.y, cell.z, 0);
         acc += index.query().emptySpan(cell.x, cell.y, cell.z);
       }
@@ -279,11 +273,11 @@ void main(List<String> args) {
     }),
   );
 
-  // 6. Rounded + Backing shape raycast (256 rays with VoxelRayIndex)
-  final roundedShape = const VoxelBlockShape(cubeSize: 10, cubeCornerRadius: 2.0, seamBackingEnabled: true);
+  // 6. Rounded shape raycast (256 rays with VoxelRayIndex)
+  final roundedShape = const VoxelBlockShape(cubeSize: 10, cubeCornerRadius: 2.0);
   final rayIndex = VoxelRayIndex(model);
   results.add(
-    _measure('raycast.rounded_backing_256_rays', () {
+    _measure('raycast.rounded_256_rays', () {
       var hits = 0;
       for (final ray in maskRays) {
         final hit = raycastVoxelShape(
@@ -304,27 +298,25 @@ void main(List<String> args) {
     }),
   );
 
-  // 7. VoxelAnalyticalShape + VoxelShapeBvh (box, boxes, roundedBox, backingCap)
+  // 7. VoxelAnalyticalShape + VoxelShapeBvh (box, boxes, roundedBox)
   final shapes = <VoxelAnalyticalShape>[];
   for (var i = 0; i < 96; i++) {
     final x = (i % 8) * 6.0;
     final y = ((i ~/ 8) % 4) * 6.0;
     final z = (i ~/ 32) * 6.0;
     final box = vm.Aabb3.minMax(vm.Vector3(x, y, z), vm.Vector3(x + 3.0, y + 3.0, z + 3.0));
-    switch (i % 4) {
+    switch (i % 3) {
       case 0:
         shapes.add(VoxelAnalyticalShape.box(box));
       case 1:
         shapes.add(VoxelAnalyticalShape.roundedBox(box, 0.35));
-      case 2:
+      default:
         shapes.add(
           VoxelAnalyticalShape.boxes([
             vm.Aabb3.minMax(vm.Vector3(x, y, z), vm.Vector3(x + 1.5, y + 3.0, z + 3.0)),
             vm.Aabb3.minMax(vm.Vector3(x + 1.5, y, z + 1.0), vm.Vector3(x + 3.5, y + 3.0, z + 2.0)),
           ]),
         );
-      default:
-        shapes.add(VoxelAnalyticalShape.backingCap(box, const [0x0F, 0x1F, 0x37, 0x7F, 0xDF][i % 5]));
     }
   }
   final bvh = VoxelShapeBvh.shapes(shapes);

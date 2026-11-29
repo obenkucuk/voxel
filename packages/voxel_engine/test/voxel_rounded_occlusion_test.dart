@@ -33,59 +33,9 @@ void main() {
         ),
       );
       final cubes = parts.singleWhere((p) => p.kind == VoxelMeshKind.roundedCubes);
-      final backing = parts.singleWhere((p) => p.kind == VoxelMeshKind.backingFaces);
       final position = 32 - step;
       final size = step | (step << 6) | (depth << 12);
       expect(cubes.records, [position.toDouble(), size.toDouble(), 0xABCDEF.toDouble()]);
-      var reachesHalo = false;
-      for (var i = 0; i < backing.records.length; i += 3) {
-        final code = backing.records[i].toInt(), extents = backing.records[i + 1].toInt();
-        final axis = ((code >> 21) & 7) ~/ 2;
-        final highX =
-            (code & 127) +
-            (axis == 2
-                ? extents & 127
-                : axis == 1
-                ? (extents >> 7) & 127
-                : 0);
-        reachesHalo |= highX == 64;
-      }
-      expect(reachesHalo, isTrue, reason: 'reused coarse halo supplies the backing bridge');
-    });
-    test('backing encloses cross-region coarse cells at step $step', () {
-      final model = VoxelModel(width: 96, height: 96, depth: 96);
-      for (var dy = -step; dy <= step; dy += step) {
-        for (var dz = -step; dz <= step; dz += step) {
-          for (var dx = -step; dx <= step; dx += step) {
-            model.setBlock(32 + dx, 32 + dy, 32 + dz, 0xFFFFFFFF);
-          }
-        }
-      }
-      bool hasCenter({bool backing = true}) {
-        final parts = meshVoxelRegion(
-          VoxelMeshJob(
-            region: (x: 1, y: 1, z: 1),
-            chunks: model.regionChunks((x: 1, y: 1, z: 1), voxelRegionSize),
-            width: model.width,
-            height: model.height,
-            depth: model.depth,
-            step: step,
-            rounded: true,
-            seamBackingEnabled: backing,
-          ),
-        );
-        for (final part in parts.where((p) => p.kind == VoxelMeshKind.roundedCubes)) {
-          for (var i = 0; i < part.records.length; i += 3) {
-            if (part.records[i] == 0) return true;
-          }
-        }
-        return false;
-      }
-
-      expect(hasCenter(), isFalse);
-      expect(hasCenter(backing: false), isTrue);
-      model.setBlock(32 - step, 32 - step, 32 - step, 0);
-      expect(hasCenter(), isTrue);
     });
     test('enclosure requires all coarse supports at step $step', () {
       final blocks = Uint32List(stride * stride * stride)..fillRange(0, stride * stride * stride, 1);

@@ -34,12 +34,12 @@ final class VoxelMeshInvalidation {
     return List.unmodifiable(cells);
   }
 
-  /// Rounded/coarse backing samples read whole LOD cells in the halo.
-  /// Sharp unbacked meshes only read a one-cell halo, including at coarse LOD.
-  bool affects(ChunkKey region, {required int step, required bool rounded, required bool backing}) {
+  /// Rounded samples read whole LOD cells in the halo.
+  /// Sharp meshes only read a one-cell halo, including at coarse LOD.
+  bool affects(ChunkKey region, {required int step, required bool rounded}) {
     final cells = _cells;
     if (cells == null) return true;
-    final halo = rounded || backing ? step.clamp(1, 16) : 1;
+    final halo = rounded ? step.clamp(1, 16) : 1;
     final x = region.x * voxelRegionSize;
     final y = region.y * voxelRegionSize;
     final z = region.z * voxelRegionSize;

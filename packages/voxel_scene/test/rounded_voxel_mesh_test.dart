@@ -8,7 +8,7 @@ import 'package:voxel_engine/worker.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 
-VoxelMeshJob roundedJob(VoxelModel model, {int step = 1, bool seamBackingEnabled = true}) =>
+VoxelMeshJob roundedJob(VoxelModel model, {int step = 1}) =>
     VoxelMeshJob(
       region: (x: 0, y: 0, z: 0),
       chunks: model.regionChunks((x: 0, y: 0, z: 0), voxelRegionSize),
@@ -16,7 +16,6 @@ VoxelMeshJob roundedJob(VoxelModel model, {int step = 1, bool seamBackingEnabled
       height: model.height,
       depth: model.depth,
       rounded: true,
-      seamBackingEnabled: seamBackingEnabled,
       step: step,
     );
 
@@ -88,7 +87,7 @@ void main() {
     expect(data.length ~/ 6, 276);
   });
 
-  test('rounded batches keep buried cubes and backing faces', () {
+  test('rounded batches keep buried cubes', () {
     final model = VoxelModel(width: 2, height: 2, depth: 2);
     for (var y = 0; y < 2; y++) {
       for (var z = 0; z < 2; z++) {
@@ -97,15 +96,12 @@ void main() {
         }
       }
     }
-    final backed = meshVoxelRegion(roundedJob(model));
-    expect(backed.map((p) => p.kind), [VoxelMeshKind.roundedCubes, VoxelMeshKind.backingFaces]);
-    final parts = meshVoxelRegion(roundedJob(model, seamBackingEnabled: false));
+    final parts = meshVoxelRegion(roundedJob(model));
     expect(parts.map((p) => p.kind), [VoxelMeshKind.roundedCubes]);
     expect(parts[0].count, 8);
     expect(parts[0].gpuBytes, 8 * 12);
     expect(parts[0].faceCount, 8 * 62);
     expect(parts[0].triangleCount, 8 * 92);
-    expect(backed.first.count, 8);
   });
 
   test('rounded LOD clips edge cuboids and preserves first-solid color', () {
@@ -120,30 +116,14 @@ void main() {
     expect(cubes.records[4].toInt(), 1 | (2 << 6) | (1 << 12));
   });
 
-  test('rounded region backing sees the complete available halo at every LOD', () {
+  test('rounded LOD caps step at sixteen', () {
     for (final (step, neighbor) in [(1, 32), (2, 33), (32, 47)]) {
       final model = VoxelModel(width: 64, height: 1, depth: 1)
         ..setBlock(31, 0, 0, 0xFFFF0000)
         ..setBlock(neighbor, 0, 0, 0xFF00FF00);
       final parts = meshVoxelRegion(roundedJob(model, step: step));
-      expect(parts.singleWhere((p) => p.kind == VoxelMeshKind.roundedCubes).count, 1);
-      final backing = parts.singleWhere((p) => p.kind == VoxelMeshKind.backingFaces);
-      var reachesHalo = false;
-      for (var i = 0; i < backing.records.length; i += 3) {
-        final code = backing.records[i].toInt(), extents = backing.records[i + 1].toInt();
-        final axis = ((code >> 21) & 7) ~/ 2;
-        final highX =
-            (code & 127) +
-            (axis == 2
-                ? extents & 127
-                : axis == 1
-                ? (extents >> 7) & 127
-                : 0);
-        reachesHalo |= highX == 64;
-      }
-      expect(reachesHalo, isTrue, reason: 'backing joint retains neighboring-region support');
-      final unbacked = meshVoxelRegion(roundedJob(model, step: step, seamBackingEnabled: false));
-      expect(unbacked.map((p) => p.kind), [VoxelMeshKind.roundedCubes]);
+      expect(parts.map((p) => p.kind), [VoxelMeshKind.roundedCubes]);
+      expect(parts.single.count, 1);
       final encoded = parts.first.records[1].toInt();
       expect(encoded & 63, step.clamp(1, 16));
     }
@@ -162,8 +142,7 @@ void main() {
     expect(actual.map((p) => p.kind), expected.map((p) => p.kind));
     expect(actual.map((p) => p.records.toList()), expected.map((p) => p.records.toList()));
     final next = await worker.mesh(roundedJob(model));
-    expect(next.first.kind, VoxelMeshKind.roundedCubes);
-    expect(next.first.count, 1);
-    expect(next.last.kind, VoxelMeshKind.backingFaces);
+    expect(next.single.kind, VoxelMeshKind.roundedCubes);
+    expect(next.single.count, 1);
   });
 }

@@ -2,31 +2,9 @@ import 'dart:math' as math;
 
 import 'package:voxel_engine/src/core/voxel_model.dart';
 import 'package:voxel_engine/src/spatial/voxel_ray_index.dart';
-import 'package:voxel_engine/src/shape/voxel_backing_junction.dart';
 import 'package:test/test.dart';
 
 void main() {
-  test('cap candidates refresh after edits and packed corners match their sources', () {
-    final model = VoxelModel(width: 32, height: 16, depth: 16)..setBlock(3, 3, 3, 0xffffffff);
-    final index = VoxelRayIndex(model);
-    expect(index.query().mayContainCap(8, 8, 8, 1), isFalse);
-    // Two face-neighbors can support an edge cap in the empty center.
-    model.setBlock(9, 8, 8, 0xffffffff);
-    model.setBlock(8, 9, 8, 0xffffffff);
-    final cursor = index.query();
-    expect(cursor.mayContainCap(8, 8, 8, 1), isTrue);
-    for (var qx = 15; qx <= 19; qx++) {
-      for (var qy = 15; qy <= 19; qy++) {
-        for (var qz = 15; qz <= 19; qz++) {
-          final expected = backingJunctionMask(qx, qy, qz, (x, y, z) => model.colorAt(x, y, z) != 0);
-          expect(cursor.localSupportMask(qx, qy, qz), expected);
-        }
-      }
-    }
-    expect(cursor.localSupportMask(31, 16, 16), isNull);
-    model.setBlock(9, 8, 8, 0);
-    expect(index.query().mayContainCap(8, 8, 8, 1), isFalse);
-  });
   for (final direct in [false, true]) {
     test('packed hierarchy matches empty boxes with direct=$direct', () {
       final random = math.Random(73297);

@@ -428,7 +428,7 @@ void main() {
     factory.createMicros = 3000;
     tick();
     await finish([part(VoxelMeshKind.roundedCubes)]);
-    await finish([part(VoxelMeshKind.roundedCubes), part(VoxelMeshKind.backingFaces)]);
+    await finish([part(VoxelMeshKind.roundedCubes), part(VoxelMeshKind.faces)]);
     tick();
     expect(factory.created, hasLength(1));
     expect(renderer.root.children, hasLength(1));
@@ -606,7 +606,7 @@ void main() {
       renderer.invalidate(const VoxelChange(chunks: {(x: 3, y: 3, z: 3)}, cells: [(x: 48, y: 48, z: 48)]));
       tick();
       expect(worker.jobs.last.region, (x: 1, y: 1, z: 1));
-      await finish([part(VoxelMeshKind.roundedCubes), part(VoxelMeshKind.backingFaces)]);
+      await finish([part(VoxelMeshKind.roundedCubes), part(VoxelMeshKind.faces)]);
       tick();
       expect(factory.created, hasLength(1));
       renderer.model.setBlock(20, 20, 20, 0);
@@ -634,14 +634,14 @@ void main() {
     renderer.setDetailStep(1);
     await settleRegions();
     expect(renderer.regionCount, 1);
-    model.setBlock(36, 36, 36, 0xff00ff00);
-    renderer.invalidate(const VoxelChange(chunks: {(x: 2, y: 2, z: 2)}, cells: [(x: 36, y: 36, z: 36)]));
-    expect(renderer.regionCount, 8);
+    model.setBlock(4, 4, 4, 0xff00ff00);
+    renderer.invalidate(const VoxelChange(chunks: {(x: 0, y: 0, z: 0)}, cells: [(x: 4, y: 4, z: 4)]));
+    expect(renderer.regionCount, 2);
     renderer.setDetailStep(16);
     await settleRegions();
     expect(worker.jobs.map((j) => j.region), contains((x: 0, y: 0, z: 0)));
-    model.setBlock(36, 36, 36, 0);
-    renderer.invalidate(const VoxelChange(chunks: {(x: 2, y: 2, z: 2)}, cells: [(x: 36, y: 36, z: 36)]));
+    model.setBlock(4, 4, 4, 0);
+    renderer.invalidate(const VoxelChange(chunks: {(x: 0, y: 0, z: 0)}, cells: [(x: 4, y: 4, z: 4)]));
     expect(renderer.regionCount, 1);
     await settleRegions();
     model.setBlock(60, 60, 60, 0);
@@ -726,43 +726,14 @@ void main() {
     expect(renderer.root.children, hasLength(1));
   });
 
-  test('backing toggle expires pending and staged jobs in both directions', () async {
-    renderer.setShape(const VoxelBlockShape(cubeCornerRadius: 1));
-    tick();
-    expect(worker.jobs.single.seamBackingEnabled, isTrue);
-    renderer.setShape(const VoxelBlockShape(cubeCornerRadius: 1, seamBackingEnabled: false));
-    await finish([part(VoxelMeshKind.backingFaces)]);
-    tick();
-    expect(worker.jobs.length, 2);
-    expect(worker.jobs.last.seamBackingEnabled, isFalse);
-    expect(renderer.root.children, isEmpty);
-    await finish([part(VoxelMeshKind.roundedCubes), part(VoxelMeshKind.roundedCubes)]);
-    tick();
-    expect(factory.created.length, 1);
-    renderer.setShape(const VoxelBlockShape(cubeCornerRadius: 1));
-    tick();
-    expect(worker.jobs.length, 3);
-    expect(worker.jobs.last.seamBackingEnabled, isTrue);
-    expect(renderer.root.children, isEmpty);
-    await finish([part(VoxelMeshKind.roundedCubes), part(VoxelMeshKind.backingFaces)]);
-    tick();
-    tick();
-    tick();
-    expect(
-      renderer.root.children.single.children.map((node) => (node.mesh!.primitives.single.geometry as _Geometry).kind),
-      [VoxelMeshKind.roundedCubes, VoxelMeshKind.backingFaces],
-    );
-  });
-
-  test('rounded detail is capped at sixteen even with backing disabled', () async {
+  test('rounded detail is capped at sixteen', () async {
     renderer.setDetailStep(32);
-    renderer.setShape(const VoxelBlockShape(cubeCornerRadius: 1, seamBackingEnabled: false));
+    renderer.setShape(const VoxelBlockShape(cubeCornerRadius: 1));
     tick();
     expect(worker.jobs.single.step, 16);
-    expect(worker.jobs.single.seamBackingEnabled, isFalse);
     await finish([]);
     tick();
-    renderer.setShape(const VoxelBlockShape(seamBackingEnabled: false));
+    renderer.setShape(const VoxelBlockShape());
     tick();
     expect(worker.jobs.last.step, 32);
   });
@@ -846,105 +817,20 @@ void main() {
     tick();
     expect(worker.jobs.length, 1);
   });
-  test('empty lower region owns caps from positive diagonal donors', () async {
-    renderer.dispose();
-    final model = VoxelModel(width: 33, height: 33, depth: 33)
-      ..setBlock(32, 31, 31, 0xFFFF0000)
-      ..setBlock(31, 32, 31, 0xFF00FF00)
-      ..setBlock(31, 31, 32, 0xFF0000FF);
-    renderer = VoxelRenderer(
-      model: model,
-      worker: worker,
-      geometry: factory,
-      material: _Material(),
-      onError: (e) => fail('$e'),
-      onWorkAvailable: () {},
-      shape: const VoxelBlockShape(cubeCornerRadius: 1),
-    );
-    renderer.setDetailStep(1);
-    renderer.setVisibilityEnabled(false);
-    expect(renderer.regionCount, 4);
-    renderer.setShape(const VoxelBlockShape(cubeCornerRadius: 1, seamBackingEnabled: false));
-    expect(renderer.regionCount, 3);
-    renderer.setShape(const VoxelBlockShape(cubeCornerRadius: 1));
-    expect(renderer.regionCount, 4);
-    for (var i = 0; i < 4; i++) {
-      tick();
-      expect(worker.jobs.length, i + 1);
-      await finish([part(VoxelMeshKind.backingCaps)]);
-      tick();
-      tick();
-    }
-    expect(worker.jobs.map((job) => job.region), contains((x: 0, y: 0, z: 0)));
-    model
-      ..setBlock(32, 31, 31, 0)
-      ..setBlock(31, 32, 31, 0)
-      ..setBlock(31, 31, 32, 0);
-    renderer.invalidate(const VoxelChange(chunks: {(x: 2, y: 1, z: 1), (x: 1, y: 2, z: 1), (x: 1, y: 1, z: 2)}));
-    expect(renderer.regionCount, 0);
-    expect(renderer.root.children, isEmpty);
-  });
-  test('empty backed region is dirtied by an edit in its supporting chunk', () async {
-    renderer.dispose();
-    final model = VoxelModel(width: 80, height: 80, depth: 80);
-    for (var y = 0; y < 80; y++) {
-      model.fillLayer(y, 0xFFFF0000);
-    }
-    renderer = VoxelRenderer(
-      model: model,
-      worker: worker,
-      geometry: factory,
-      material: _Material(),
-      onError: (e) => fail('$e'),
-      onWorkAvailable: () {},
-      shape: const VoxelBlockShape(cubeCornerRadius: 1),
-    );
-    renderer.setDetailStep(1);
-    renderer.setVisibilityEnabled(false);
-    final camera = PerspectiveCamera(position: vm.Vector3(8, 48, 7), target: vm.Vector3(8, 48, 8));
-    tick = () => renderer.tick(camera, const Size(500, 500), .2, vm.Vector3(0, -1, 0));
-    tick();
-    const interior = (x: 1, y: 1, z: 1);
-    expect(worker.jobs.single.region, interior);
-    // The mesh worker can omit all geometry for the fully occluded interior.
-    // Drain all other jobs so a subsequent request must come from this edit.
-    for (var i = 0; i < renderer.regionCount; i++) {
-      await finish([]);
-      tick();
-      tick();
-    }
-    final before = worker.jobs.length;
-    expect(before, renderer.regionCount);
-    expect(renderer.root.children, isEmpty);
-    // This cell is outside the region's immediate one-cell halo. Its storage
-    // chunk participates in the conservative supporting-neighborhood proof.
-    model.setBlock(16, 16, 16, 0);
-    renderer.invalidate(const VoxelChange(chunks: {(x: 1, y: 1, z: 1)}));
-    tick();
-    expect(worker.jobs, hasLength(before + 1));
-    expect(worker.jobs.last.region, interior);
-    await finish([part(VoxelMeshKind.roundedCubes)]);
-    tick();
-    tick();
-    expect(renderer.root.children, hasLength(1));
-  });
-
-  test('roundedCubes attaches 36-index shadow proxy selector while interior seams disable shadow casting', () async {
+  test('roundedCubes attaches 36-index shadow proxy selector', () async {
     factory.createMicros = 0;
     renderer.setShape(const VoxelBlockShape(cubeCornerRadius: 1.8));
     tick();
     await finish([
       part(VoxelMeshKind.roundedCubes),
-      part(VoxelMeshKind.backingFaces),
-      part(VoxelMeshKind.backingCaps),
+      part(VoxelMeshKind.faces),
     ]);
     tick();
 
     final regionNode = renderer.root.children.single;
-    expect(regionNode.children, hasLength(3));
+    expect(regionNode.children, hasLength(2));
     expect(regionNode.children[0].shadowCastingMode, ShadowCastingMode.on);
-    expect(regionNode.children[1].shadowCastingMode, ShadowCastingMode.off);
-    expect(regionNode.children[2].shadowCastingMode, ShadowCastingMode.off);
+    expect(regionNode.children[1].shadowCastingMode, ShadowCastingMode.on);
 
     final roundedPrimitive = regionNode.children[0].mesh!.primitives.single;
     final roundedGeometry = roundedPrimitive.geometry as _Geometry;
@@ -991,7 +877,7 @@ void main() {
     renderer.model.setBlock(0, 0, 0, 0xFF0000FF);
     renderer.invalidate(const VoxelChange(chunks: {(x: 0, y: 0, z: 0)}, cells: [(x: 0, y: 0, z: 0)]));
     tick();
-    await finish([part(VoxelMeshKind.roundedCubes), part(VoxelMeshKind.backingFaces)]);
+    await finish([part(VoxelMeshKind.roundedCubes), part(VoxelMeshKind.faces)]);
     tick(); // Uploads part 0 and yields before committing!
     expect(factory.created, hasLength(3));
     final partialStaged = factory.created.last;

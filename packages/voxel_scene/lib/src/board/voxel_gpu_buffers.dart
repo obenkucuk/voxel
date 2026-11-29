@@ -133,11 +133,7 @@ final class VoxelGpuRecordStore {
     final rounded = part.kind == VoxelMeshKind.roundedCubes;
     final templateVertices = rounded ? templates.roundedVertices : templates.quadVertices;
     final vertexCount = rounded ? roundedBoxTemplate.vertices.length ~/ 6 : 4;
-    final templateIndices = switch (part.kind) {
-      VoxelMeshKind.roundedCubes => templates.roundedIndices,
-      VoxelMeshKind.backingCaps => templates.triangleIndices,
-      _ => templates.quadIndices,
-    };
+    final templateIndices = rounded ? templates.roundedIndices : templates.quadIndices;
 
     final recordBytes = part.records.lengthInBytes;
     final lease = _pool.acquire(recordBytes > 0 ? recordBytes : 16);

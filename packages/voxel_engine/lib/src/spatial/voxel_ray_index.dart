@@ -17,8 +17,7 @@ class VoxelRayIndex {
 
   int get cachedChunkCount => _chunks.length;
   int get payloadBytes =>
-      _depthPages.length * 256 * 4 +
-      _chunks.values.fold<int>(0, (sum, chunk) => sum + chunk.bits.lengthInBytes + (chunk.capBits?.lengthInBytes ?? 0));
+      _depthPages.length * 256 * 4 + _chunks.values.fold<int>(0, (sum, chunk) => sum + chunk.bits.lengthInBytes);
   int get buildCount => _buildCount;
 
   /// Mutable cursor belongs to one ray; cached masks are immutable snapshots.
@@ -110,7 +109,6 @@ class _ChunkMask {
   final VoxelChunkReader source;
   final int revision;
   final Uint32List bits;
-  Uint32List? capBits;
 
   int firstDepth(int axis, int u0, int u1, int v0, int v1, bool forward) {
     int row(int y, int z) => (bits[19 + y * 8 + (z >> 1)] >>> ((z & 1) * 16)) & 0xffff;
@@ -131,35 +129,6 @@ class _ChunkMask {
       }
     }
     return -1;
-  }
-
-  // In an empty pitch cell, a supported cap needs a source in each of
-  // the three coordinate planes through the cell. Without one of them,
-  // all supports lie on a single outer face of the junction.
-  Uint32List buildCapBits() {
-    final caps = Uint32List(147);
-    int row(int y, int z) {
-      if (y < 0 || y >= 16 || z < 0 || z >= 16) return 0xffff;
-      return (bits[19 + y * 8 + (z >> 1)] >>> ((z & 1) * 16)) & 0xffff;
-    }
-
-    // Unknown adjacent chunks count as occupied. A neighboring edit thus
-    // never invalidates this chunk's conservative bounds.
-    int acrossX(int row) => row | (row << 1) | (row >> 1) | 0x8001;
-    for (var y = 0; y < 16; y++) {
-      for (var z = 0; z < 16; z++) {
-        final center = row(y, z);
-        final sameY = center | row(y, z - 1) | row(y, z + 1);
-        final sameZ = center | row(y - 1, z) | row(y + 1, z);
-        final sameX = sameY | sameZ | row(y - 1, z - 1) | row(y - 1, z + 1) | row(y + 1, z - 1) | row(y + 1, z + 1);
-        final potential = sameX & acrossX(sameY) & acrossX(sameZ) & ~center;
-        caps[19 + y * 8 + (z >> 1)] |= potential << ((z & 1) * 16);
-      }
-    }
-    _collapse(caps, 19, 16, 3);
-    _collapse(caps, 3, 8, 1);
-    _collapse(caps, 1, 4, 0);
-    return caps;
   }
 }
 
@@ -248,39 +217,6 @@ class VoxelRayCursor {
         : (chunks - inspected) * 16 - 1;
     cache[slot] = layer + 2;
     return layer;
-  }
-
-  /// Can an aligned empty region returned by [emptySpan] contain a cap?
-  bool mayContainCap(int x, int y, int z, int size) {
-    final mask = _chunkAt(x, y, z);
-    if (mask == null) return true;
-    final bits = mask.capBits ??= mask.buildCapBits();
-    final shift = size.bitLength - 1, level = 3 - shift, width = level + 1;
-    final bit = ((x & 15) >> shift) | (((z & 15) >> shift) << width) | (((y & 15) >> shift) << (2 * width));
-    return bits[const [0, 1, 3, 19][level] + (bit >> 5)] & (1 << (bit & 31)) != 0;
-  }
-
-  /// Read all eight junction support bits from the current source chunk.
-  /// Non-joint axes repeat a source at both corners. A crossing into another
-  /// chunk is handled by the caller's general occupancy query.
-  int? localSupportMask(int qx, int qy, int qz) {
-    final x = (qx >> 1) & 15, y = (qy >> 1) & 15, z = (qz >> 1) & 15;
-    final gx = qx & 1, gy = qy & 1, gz = qz & 1;
-    if (x + gx == 16 || y + gy == 16 || z + gz == 16) return null;
-    final bits = _chunkAt(qx >> 1, qy >> 1, qz >> 1)?.bits;
-    if (bits == null) return 0;
-    int pair(int y, int z) {
-      final two = bits[19 + y * 8 + (z >> 1)] >>> (x + ((z & 1) << 4));
-      return gx == 0 ? (two & 1) * 3 : two & 3;
-    }
-
-    final a = pair(y, z);
-    final b = gy == 0 ? a : pair(y + 1, z);
-    final ab = a | (b << 2);
-    if (gz == 0) return ab * 17;
-    final c = pair(y, z + 1);
-    final d = gy == 0 ? c : pair(y + 1, z + 1);
-    return ab | (c << 4) | (d << 6);
   }
 
   /// Aligned empty cube size (16, 8, 4, 2, 1), or zero for an occupied cell.

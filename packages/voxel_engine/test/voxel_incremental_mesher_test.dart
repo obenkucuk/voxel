@@ -12,7 +12,6 @@ VoxelMeshJob job(
   ChunkKey region = (x: 0, y: 0, z: 0),
   int step = 1,
   bool rounded = true,
-  bool backing = true,
   Map<int, int> colors = const {},
 }) => VoxelMeshJob(
   region: region,
@@ -22,7 +21,6 @@ VoxelMeshJob job(
   depth: model.depth,
   step: step,
   rounded: rounded,
-  seamBackingEnabled: backing,
   renderColors: colors,
 );
 
@@ -71,9 +69,6 @@ void main() {
     expect(mesher.measurementStats['mesherIncrementalUpdates'], 0);
     for (final step in [4, 16, 1, 1]) {
       same(mesher, job(model, step: step));
-    }
-    for (final enabled in [false, true, true]) {
-      same(mesher, job(model, backing: enabled));
     }
     for (final rounded in [false, true, true]) {
       same(mesher, job(model, rounded: rounded));
