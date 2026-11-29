@@ -1,0 +1,20 @@
+name: voxel_engine
+description: High-performance pure-Dart voxel engine (16^3 paletted chunks, toroidal O(1) world grid, 32-bit binary greedy mesher, hierarchical raycast, swept-AABB physics, Squadron workers, and VOX/VXC codecs).
+version: 0.1.0
+resolution: workspace
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  archive: ^4.7.1
+  collection: ^1.19.1
+  crypto: ^3.0.8
+  listen: ^1.0.1
+  meta: ^1.15.0
+  squadron: ^7.4.5
+  vector_math: ^2.1.4
+
+dev_dependencies:
+  lints: ^6.0.0
+  test: ^1.25.0

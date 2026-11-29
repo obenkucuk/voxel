@@ -1,0 +1,172 @@
+import 'dart:math' as math;
+
+import 'package:test/test.dart';
+import 'package:voxel_engine/core.dart';
+import 'package:voxel_engine/meshing.dart';
+
+double? _bruteRaycast(VoxelMaskGrid grid, double ox, double oy, double oz, double dx, double dy, double dz, double limit) {
+  double? nearest;
+  grid.forEachCell((x, y, z) {
+    final cMin = [x.toDouble(), y.toDouble(), z.toDouble()];
+    final cMax = [(x + 1).toDouble(), (y + 1).toDouble(), (z + 1).toDouble()];
+    final o = [ox, oy, oz];
+    final d = [dx, dy, dz];
+    var near = 0.0, far = limit;
+    var valid = true;
+    for (var axis = 0; axis < 3; axis++) {
+      if (d[axis].abs() < 1e-12) {
+        if (o[axis] < cMin[axis] || o[axis] > cMax[axis]) {
+          valid = false;
+          break;
+        }
+      } else {
+        final a = (cMin[axis] - o[axis]) / d[axis];
+        final b = (cMax[axis] - o[axis]) / d[axis];
+        near = math.max(near, math.min(a, b));
+        far = math.min(far, math.max(a, b));
+      }
+    }
+    final prev = nearest;
+    if (valid && near <= far && (prev == null || near < prev)) {
+      nearest = near;
+    }
+  });
+  return nearest;
+}
+
+void main() {
+  test('VoxelMaskGrid validates bounds and uniqueness cleanly', () {
+    final input = <VoxelCell>[(x: 1, y: 0, z: 2)];
+    final grid = VoxelMaskGrid(width: 4, height: 4, depth: 4, cells: input);
+    input.clear();
+    expect(grid.length, 1);
+    expect(grid.contains((x: 1, y: 0, z: 2)), isTrue);
+    expect(grid.containsXYZ(0, 0, 0), isFalse);
+    expect(grid.cells, [(x: 1, y: 0, z: 2)]);
+    expect(() => VoxelMaskGrid(width: 0, height: 1, depth: 1, cells: const []), throwsArgumentError);
+    expect(() => VoxelMaskGrid(width: 1, height: 1, depth: 1, cells: [(x: 1, y: 0, z: 0)]), throwsArgumentError);
+    expect(
+      () => VoxelMaskGrid(width: 1, height: 1, depth: 1, cells: [(x: 0, y: 0, z: 0), (x: 0, y: 0, z: 0)]),
+      throwsArgumentError,
+    );
+  });
+
+  test('greedyMaskFaces merges across chunk boundaries cleanly and handles huge sparse grids', () {
+    final plane = VoxelMaskGrid(
+      width: 64,
+      height: 64,
+      depth: 64,
+      cells: [
+        for (var x = 0; x < 64; x++)
+          for (var y = 0; y < 64; y++) (x: x, y: y, z: 32),
+      ],
+    );
+    expect(greedyMaskFaces(plane), hasLength(6));
+
+    final sparse = VoxelMaskGrid(
+      width: 1000000,
+      height: 1000000,
+      depth: 1000000,
+      cells: [(x: 0, y: 0, z: 0), (x: 999999, y: 999999, z: 999999)],
+    );
+    expect(greedyMaskFaces(sparse), hasLength(12));
+  });
+
+  test('meshMaskRegions emits valid 12-byte VoxelFaces covering exact exposed faces across region seams', () {
+    final grid = VoxelMaskGrid(
+      width: 40,
+      height: 8,
+      depth: 40,
+      cells: [
+        // Bridges region 0 (x=0..31) and region 1 (x=32..39), plus Z seam at z=31/32.
+        for (var x = 28; x < 36; x++)
+          for (var y = 0; y < 4; y++)
+            for (var z = 28; z < 36; z++)
+              if (!(x == 31 && y == 1 && z == 31)) (x: x, y: y, z: z),
+      ],
+    );
+    final regionMeshes = meshMaskRegions(grid, rgb: 0x384048);
+    expect(regionMeshes, isNotEmpty);
+
+    final coveredFaces = <(int, int, int, int, int)>{};
+    for (final entry in regionMeshes) {
+      final ox = entry.region.x * voxelRegionSize;
+      final oy = entry.region.y * voxelRegionSize;
+      final oz = entry.region.z * voxelRegionSize;
+      for (final part in entry.parts) {
+        expect(part.kind, VoxelMeshKind.faces);
+        for (var k = 0; k < part.records.length; k += 3) {
+          final code = part.records[k].toInt();
+          final extents = part.records[k + 1].toInt();
+          final rgb = part.records[k + 2].toInt();
+          expect(rgb, 0x384048);
+          final x = (code & 127) ~/ 2 + ox;
+          final y = ((code >> 7) & 127) ~/ 2 + oy;
+          final z = ((code >> 14) & 127) ~/ 2 + oz;
+          final face = (code >> 21) & 7;
+          final du = (extents & 127) ~/ 2;
+          final dv = ((extents >> 7) & 127) ~/ 2;
+          final axis = face ~/ 2;
+          final sign = face.isEven ? 1 : -1;
+          final coords = [x, y, z];
+          final plane = coords[axis];
+          final u0 = coords[(axis + 1) % 3];
+          final v0 = coords[(axis + 2) % 3];
+          for (var u = u0; u < u0 + du; u++) {
+            for (var v = v0; v < v0 + dv; v++) {
+              expect(coveredFaces.add((axis, sign, plane, u, v)), isTrue, reason: 'Overlapping quad at region ${entry.region}');
+            }
+          }
+        }
+      }
+    }
+
+    final expectedFaces = <(int, int, int, int, int)>{};
+    grid.forEachCell((x, y, z) {
+      final xyz = [x, y, z];
+      for (var axis = 0; axis < 3; axis++) {
+        for (final sign in [-1, 1]) {
+          final n = List<int>.of(xyz)..[axis] += sign;
+          if (!grid.containsXYZ(n[0], n[1], n[2])) {
+            expectedFaces.add((axis, sign, xyz[axis] + (sign > 0 ? 1 : 0), xyz[(axis + 1) % 3], xyz[(axis + 2) % 3]));
+          }
+        }
+      }
+    });
+    expect(coveredFaces, expectedFaces);
+  });
+
+  test('hierarchical 16^3 / 4^3 raycast matches brute-force cell AABBs across 1920 random rays', () {
+    final random = math.Random(7619);
+    for (var fixture = 0; fixture < 12; fixture++) {
+      final dims = fixture.isEven ? [5, 4, 3] : [35, 8, 33];
+      final cells = <VoxelCell>{};
+      for (var i = 0; i < 40; i++) {
+        cells.add((x: random.nextInt(dims[0]), y: random.nextInt(dims[1]), z: random.nextInt(dims[2])));
+      }
+      final grid = VoxelMaskGrid(width: dims[0], height: dims[1], depth: dims[2], cells: cells);
+      for (var ray = 0; ray < 160; ray++) {
+        final o = [
+          for (var axis = 0; axis < 3; axis++)
+            ray % 4 == 0 ? random.nextInt(dims[axis] + 1).toDouble() : random.nextDouble() * (dims[axis] + 4) - 2,
+        ];
+        final d = [
+          for (var axis = 0; axis < 3; axis++)
+            ray % 5 == 0 ? (random.nextInt(3) - 1).toDouble() : random.nextDouble() * 2 - 1,
+        ];
+        final limit = ray % 7 == 0
+            ? 0.0
+            : ray % 3 == 0
+            ? random.nextDouble() * 12
+            : double.infinity;
+        final expected = _bruteRaycast(grid, o[0], o[1], o[2], d[0], d[1], d[2], limit);
+        final actual = grid.raycast(o[0], o[1], o[2], d[0], d[1], d[2], maxDistance: limit);
+        expect(
+          actual,
+          expected == null ? isNull : closeTo(expected, 1e-7),
+          reason: 'fixture=$fixture ray=$ray origin=$o dir=$d limit=$limit',
+        );
+      }
+    }
+  });
+}

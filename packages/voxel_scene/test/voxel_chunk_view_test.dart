@@ -1,0 +1,73 @@
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:voxel_engine/core.dart';
+import 'package:voxel_scene/voxel_scene.dart';
+
+void main() {
+  test('VoxelChunkView merges 12B quads per region with chunk offsets, respects budget, and cleans up', () {
+    final table = VoxelBlockTable([
+      const VoxelBlockDef(shape: VoxelShapeKind.cube, solid: false, opaque: false, r: 0, g: 0, b: 0, a: 0),
+      const VoxelBlockDef(shape: VoxelShapeKind.cube, solid: true, opaque: true, r: 0.6, g: 0.6, b: 0.6),
+    ]);
+    final mesher = table.mesher(lighting: false);
+    final vol = Uint8List(ChunkSize.volume);
+    vol[ChunkSize.index(2, 5, 3)] = 1;
+
+    final chunkA = mesher.buildPacked(0, 0, [vol, ...ChunkMesher.noNeighbours]);
+    final chunkB = mesher.buildPacked(1, 0, [vol, ...ChunkMesher.noNeighbours]);
+
+    // Check mergeQuads offset shift bit-exactness.
+    final merged = VoxelChunkView.mergeQuads([
+      ((x: 0, z: 0), chunkA.solidQuads),
+      ((x: 1, z: 0), chunkB.solidQuads),
+    ])!;
+    expect(merged.length, chunkA.solidQuads.length + chunkB.solidQuads.length);
+    final secondStart = chunkA.solidQuads.length;
+    final decodedSecond = TerrainQuadRecord.decode(
+      merged[secondStart],
+      merged[secondStart + 1],
+      merged[secondStart + 2],
+    );
+    expect(decodedSecond.positions[0], closeTo(18.0, 1e-6)); // x = 2 + 16 = 18
+
+    final defaultView = VoxelChunkView();
+    expect(defaultView.regionChunks, 4);
+    final merged4 = VoxelChunkView.mergeQuads([
+      ((x: 3, z: 3), chunkA.solidQuads),
+    ])!;
+    final decoded4 = TerrainQuadRecord.decode(merged4[0], merged4[1], merged4[2]);
+    expect(decoded4.positions[0], closeTo(50.0, 1e-6)); // x = 2 + 48 = 50
+    expect(decoded4.positions[2], closeTo(51.0, 1e-6)); // z = 3 + 48 = 51
+
+    final view = VoxelChunkView(regionChunks: 2);
+    expect(view.regionOf((x: -1, z: -1)), (x: -1, z: -1));
+    expect(view.regionOf((x: 0, z: 0)), (x: 0, z: 0));
+    expect(view.regionOf((x: 1, z: 1)), (x: 0, z: 0));
+    expect(view.regionOf((x: 2, z: 0)), (x: 1, z: 0));
+
+    view.apply((x: 0, z: 0), chunkA);
+    view.apply((x: 1, z: 0), chunkB);
+    view.apply((x: 2, z: 0), mesher.buildPacked(2, 0, [vol, ...ChunkMesher.noNeighbours]));
+    expect(view.chunkCount, 3);
+    expect(view.pendingRegions, 2);
+
+    // Budget = 0 still guarantees building at least the nearest region.
+    view.rebuild((x: 0, z: 0), budgetUsec: 0);
+    expect(view.regionCount, 1);
+    expect(view.pendingRegions, 1);
+    expect(view.totalQuadCount, chunkA.solidQuadCount + chunkB.solidQuadCount);
+
+    view.rebuild((x: 0, z: 0), budgetUsec: 100000);
+    expect(view.regionCount, 2);
+    expect(view.pendingRegions, 0);
+
+    view.remove((x: 2, z: 0));
+    view.rebuild((x: 0, z: 0), budgetUsec: 100000);
+    expect(view.regionCount, 1);
+
+    view.dispose();
+    expect(view.regionCount, 0);
+    expect(view.chunkCount, 0);
+  });
+}

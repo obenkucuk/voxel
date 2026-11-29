@@ -1,0 +1,27 @@
+name: voxel_scene
+description: GPU-instanced flutter_scene renderer for voxel_engine terrains and rounded boards.
+version: 0.1.0
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.14.0
+  flutter: ">=3.50.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_scene: 0.24.6
+  listen: ^1.0.1
+  vector_math: ^2.1.4
+  voxel_engine: ^0.1.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  lints: ^6.0.0
+
+flutter:
+  assets:
+    - assets/shaders/terrain.shaderbundle
+    - assets/shaders/voxel.shaderbundle
