@@ -18,8 +18,33 @@ typedef _TerrainShaderSlots = ({scene_gpu.UniformSlot frameInfo, scene_gpu.Unifo
 class InstancedTerrainGeometry extends Geometry {
   /// Creates instanced terrain geometry from packed [quadWords] and local
   /// [bounds].
-  InstancedTerrainGeometry(Uint32List quadWords, Aabb3 bounds, {required this.pool})
-    : quadCount = quadWords.length ~/ 3 {
+  factory InstancedTerrainGeometry(
+    Uint32List quadWords,
+    Aabb3 bounds, {
+    required QuarantinedBufferPool<scene_gpu.DeviceBuffer> pool,
+  }) {
+    final frameInfo = Float32List(20);
+    final transform = Float32List(20);
+    return InstancedTerrainGeometry._(
+      quadWords,
+      bounds,
+      pool: pool,
+      frameInfo: frameInfo,
+      frameInfoBytes: ByteData.sublistView(frameInfo),
+      transform: transform,
+      transformBytes: ByteData.sublistView(transform),
+    );
+  }
+
+  InstancedTerrainGeometry._(
+    Uint32List quadWords,
+    Aabb3 bounds, {
+    required this.pool,
+    required this._frameInfo,
+    required this._frameInfoBytes,
+    required this._transform,
+    required this._transformBytes,
+  }) : quadCount = quadWords.length ~/ 3 {
     setVertexShader(_vertexShader ??= TerrainMaterial.shader('TerrainVertex'));
     final templates = SharedVoxelTemplates.resolve();
     final recordBytes = quadWords.lengthInBytes;
@@ -66,10 +91,10 @@ class InstancedTerrainGeometry extends Geometry {
   final QuarantinedBufferPool<scene_gpu.DeviceBuffer> pool;
   PooledBufferLease<scene_gpu.DeviceBuffer>? _lease;
 
-  final Float32List _frameInfo = Float32List(20);
-  late final ByteData _frameInfoBytes = ByteData.sublistView(_frameInfo);
-  final Float32List _transform = Float32List(20);
-  late final ByteData _transformBytes = ByteData.sublistView(_transform);
+  final Float32List _frameInfo;
+  final ByteData _frameInfoBytes;
+  final Float32List _transform;
+  final ByteData _transformBytes;
 
   @override
   VertexLayoutDescriptor? get defaultVertexLayout => _terrainLayout;

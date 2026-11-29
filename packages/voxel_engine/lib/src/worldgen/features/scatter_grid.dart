@@ -4,7 +4,7 @@ import '../core/world_math.dart';
 /// closer than [inset] to the square's border. Two features of one grid
 /// therefore stand at least `2 * inset + 1` blocks apart, and every chunk
 /// agrees where each one is from the position alone.
-class ScatterGrid {
+final class ScatterGrid {
   /// A grid of [patch]-wide squares, spots [inset] in from their borders,
   /// rolled with [salt].
   const ScatterGrid({required this.patch, this.inset = 0, required this.salt}) : assert(patch > 2 * inset);

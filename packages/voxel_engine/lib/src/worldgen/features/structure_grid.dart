@@ -6,7 +6,7 @@ import '../core/world_math.dart';
 /// chunks, rolled from the region's hash, so every chunk agrees where it is.
 /// A chunk asks the 3 x 3 regions [around] it, because a structure near a
 /// region border reaches into its neighbours.
-class StructureGrid {
+final class StructureGrid {
   /// A grid of [regionChunks]-wide regions whose hash is
   /// `worldHash(seed, rx * primeX, salt, rz * primeZ)`.
   const StructureGrid({required this.regionChunks, required this.primeX, required this.salt, required this.primeZ});

@@ -7,6 +7,7 @@ import 'package:flutter_scene/scene.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as scene_gpu;
 import 'package:vector_math/vector_math.dart';
 import 'package:voxel_engine/core.dart';
+import 'package:voxel_engine/meshing.dart';
 
 import '../scene/voxel_gpu_buffers.dart';
 import 'instanced_terrain_geometry.dart';
@@ -18,6 +19,7 @@ final class _ShiftedChunk {
     required this.cutout,
     required this.glow,
     required this.liquid,
+    required this.sectionVisibility,
     required this.minY,
     required this.maxY,
     required this.faces,
@@ -27,6 +29,7 @@ final class _ShiftedChunk {
   final Uint32List cutout;
   final Uint32List glow;
   final Uint32List liquid;
+  final Uint16List sectionVisibility;
   final double minY;
   final double maxY;
   final int faces;
@@ -65,24 +68,23 @@ final class VoxelChunkView implements ChunkMeshSink {
          '12-byte TerrainQuadRecord region span supports up to 64 m horizontally',
        ),
        root = Node(name: rootName),
-       _injectedRecordPool = recordPool {
-    matSolid = TerrainMaterial()
-      ..roughnessFactor = 1.0
-      ..metallicFactor = 0.0
-      ..specular = 0.0;
-    matCutout = TerrainMaterial()
-      ..roughnessFactor = 1.0
-      ..metallicFactor = 0.0
-      ..specular = 0.0
-      ..doubleSided = true;
-    matLiquid = TerrainMaterial()
-      ..roughnessFactor = 0.15
-      ..metallicFactor = 0.1
-      ..alphaMode = AlphaMode.blend
-      ..doubleSided = true;
-    // Glow faces render full-bright unlit through the exact same 12B shader path.
-    matGlow = UnlitMaterial()..vertexColorWeight = 1.0;
-  }
+       _recordPool = recordPool ?? createVoxelGpuBufferPool(maxPooledBytes: 32 * 1024 * 1024),
+       matSolid = TerrainMaterial()
+         ..roughnessFactor = 1.0
+         ..metallicFactor = 0.0
+         ..specular = 0.0,
+       matCutout = TerrainMaterial()
+         ..roughnessFactor = 1.0
+         ..metallicFactor = 0.0
+         ..specular = 0.0
+         ..doubleSided = true,
+       matLiquid = TerrainMaterial()
+         ..roughnessFactor = 0.15
+         ..metallicFactor = 0.1
+         ..alphaMode = AlphaMode.blend
+         ..doubleSided = true,
+       // Glow faces render full-bright unlit through the exact same 12B shader path.
+       matGlow = UnlitMaterial()..vertexColorWeight = 1.0;
 
   /// Default per-frame CPU budget for rebuilding dirty regions, in microseconds.
   static const int rebuildBudgetUsec = 2000;
@@ -95,35 +97,42 @@ final class VoxelChunkView implements ChunkMeshSink {
   final int regionChunks;
 
   /// Opaque terrain material used for solid blocks.
-  late final TerrainMaterial matSolid;
+  final TerrainMaterial matSolid;
 
   /// Double-sided terrain material used for cutout geometry such as foliage.
-  late final TerrainMaterial matCutout;
+  final TerrainMaterial matCutout;
 
   /// Alpha-blended double-sided material used for liquid surfaces.
-  late final TerrainMaterial matLiquid;
+  final TerrainMaterial matLiquid;
 
   /// Unlit full-bright material used for emissive glow faces.
-  late final UnlitMaterial matGlow;
+  final UnlitMaterial matGlow;
 
   final Map<ChunkPos, _ShiftedChunk> _chunks = {};
   final Map<ChunkPos, _RegionSlot> _regions = {};
   final Map<ChunkPos, int> _dirtyLayers = {};
+  final TerrainVisibilityCuller _visibilityCuller = TerrainVisibilityCuller();
+  final Aabb3 _cullAabb = Aabb3();
   bool _frameAdvancedExternally = false;
+  int _visibleRegionCount = 0;
 
   /// Tests only: number of render layers rebuilt during the most recent [rebuild] call.
   @visibleForTesting
   int lastRebuiltLayerCount = 0;
 
-  final QuarantinedBufferPool<scene_gpu.DeviceBuffer>? _injectedRecordPool;
-  late final QuarantinedBufferPool<scene_gpu.DeviceBuffer> _recordPool =
-      _injectedRecordPool ?? createVoxelGpuBufferPool(maxPooledBytes: 32 * 1024 * 1024);
+  final QuarantinedBufferPool<scene_gpu.DeviceBuffer> _recordPool;
 
   /// The number of chunks currently stored in this view.
   int get chunkCount => _chunks.length;
 
   /// The number of active render regions attached to [root].
   int get regionCount => _regions.length;
+
+  /// The number of active render regions currently marked visible after [updateVisibility].
+  int get visibleRegionCount => _visibleRegionCount;
+
+  /// The number of active render regions currently culled by [updateVisibility].
+  int get culledRegionCount => _regions.length - _visibleRegionCount;
 
   /// The number of regions with dirty layers awaiting [rebuild].
   int get pendingRegions => _dirtyLayers.length;
@@ -187,6 +196,7 @@ final class VoxelChunkView implements ChunkMeshSink {
       cutout: _shiftOnce(surface.cutoutQuads, dx, dz),
       glow: _shiftOnce(surface.glowQuads, dx, dz),
       liquid: _shiftOnce(surface.liquidQuads, dx, dz),
+      sectionVisibility: surface.sectionVisibility,
       minY: surface.minY,
       maxY: surface.maxY,
       faces: surface.faces,
@@ -319,10 +329,74 @@ final class VoxelChunkView implements ChunkMeshSink {
   void _releaseRegion(ChunkPos region) {
     final slot = _regions.remove(region);
     if (slot == null) return;
+    if (slot.node.visible && _visibleRegionCount > 0) {
+      _visibleRegionCount--;
+    }
     for (var i = 0; i < 4; i++) {
       _releaseLayer(slot, i);
     }
     root.remove(slot.node);
+  }
+
+  /// Updates [Node.visible] on every active terrain region using Tommaso
+  /// Checchi 15-bit [SectionVisibilityMask] cave culling from [cameraPosition],
+  /// optionally combined with a camera [frustum].
+  ///
+  /// Steady-state calls perform zero heap allocations.
+  void updateVisibility(Vector3 cameraPosition, {Frustum? frustum}) {
+    if (_regions.isEmpty || _chunks.isEmpty) {
+      _visibleRegionCount = 0;
+      return;
+    }
+
+    var minCx = 1 << 30;
+    var maxCx = -(1 << 30);
+    var minCz = 1 << 30;
+    var maxCz = -(1 << 30);
+    for (final pos in _chunks.keys) {
+      if (pos.x < minCx) minCx = pos.x;
+      if (pos.x > maxCx) maxCx = pos.x;
+      if (pos.z < minCz) minCz = pos.z;
+      if (pos.z > maxCz) maxCz = pos.z;
+    }
+
+    _visibilityCuller.cull(
+      cameraX: cameraPosition.x,
+      cameraY: cameraPosition.y,
+      cameraZ: cameraPosition.z,
+      minCx: minCx,
+      maxCx: maxCx,
+      minCz: minCz,
+      maxCz: maxCz,
+      sectionMasksAt: (cx, cz) => _chunks[(x: cx, z: cz)]?.sectionVisibility,
+      intersectsFrustum: frustum == null
+          ? null
+          : (minX, minY, minZ, maxX, maxY, maxZ) {
+              _cullAabb.min.setValues(minX, minY, minZ);
+              _cullAabb.max.setValues(maxX, maxY, maxZ);
+              return frustum.intersectsWithAabb3(_cullAabb);
+            },
+    );
+
+    var visibleCount = 0;
+    for (final entry in _regions.entries) {
+      final region = entry.key;
+      final baseCx = region.x * regionChunks;
+      final baseCz = region.z * regionChunks;
+      var regionVisible = false;
+      for (var dx = 0; dx < regionChunks && !regionVisible; dx++) {
+        final cx = baseCx + dx;
+        for (var dz = 0; dz < regionChunks; dz++) {
+          if (_visibilityCuller.isChunkVisible(cx, baseCz + dz)) {
+            regionVisible = true;
+            break;
+          }
+        }
+      }
+      entry.value.node.visible = regionVisible;
+      if (regionVisible) visibleCount++;
+    }
+    _visibleRegionCount = visibleCount;
   }
 
   void _build(ChunkPos region, List<_ShiftedChunk> members, int dirtyMask) {
@@ -338,6 +412,7 @@ final class VoxelChunkView implements ChunkMeshSink {
       slot = _RegionSlot(node);
       _regions[region] = slot;
       root.add(node);
+      _visibleRegionCount++;
       rebuildMask = _allLayersMask;
     }
 

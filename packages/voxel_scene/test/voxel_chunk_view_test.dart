@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:vector_math/vector_math.dart';
 import 'package:voxel_engine/core.dart';
 import 'package:voxel_scene/voxel_scene.dart';
 
@@ -116,5 +117,38 @@ void main() {
     view.rebuild((x: 0, z: 0), budgetUsec: 100000);
     expect(view.lastRebuiltLayerCount, 1);
     expect(view.totalQuadCount, edited.solidQuadCount + edited.cutoutQuadCount + edited.liquidQuadCount);
+  });
+
+  test('VoxelChunkView.updateVisibility culls regions behind solid cave walls using SectionVisibilityMask', () {
+    final table = VoxelBlockTable([
+      const VoxelBlockDef(shape: VoxelShapeKind.cube, solid: false, opaque: false, r: 0, g: 0, b: 0, a: 0),
+      const VoxelBlockDef(shape: VoxelShapeKind.cube, solid: true, opaque: true, r: 0.5, g: 0.5, b: 0.5),
+    ]);
+    final mesher = table.mesher(lighting: false);
+
+    // 3 regions along +X (regionChunks: 1):
+    // region (0, 0): open air with 1 block (camera here)
+    // region (1, 0): completely solid opaque wall (all 8 sections mask == 0)
+    // region (2, 0): open room behind wall (must be culled from region 0)
+    final openVol = Uint8List(ChunkSize.volume)..[ChunkSize.index(2, 4, 2)] = 1;
+    final solidVol = Uint8List(ChunkSize.volume)..fillRange(0, ChunkSize.volume, 1);
+
+    final view = VoxelChunkView(regionChunks: 1);
+    addTearDown(view.dispose);
+
+    view.apply((x: 0, z: 0), mesher.buildPacked(0, 0, [openVol, ...ChunkMesher.noNeighbours]));
+    view.apply((x: 1, z: 0), mesher.buildPacked(1, 0, [solidVol, ...ChunkMesher.noNeighbours]));
+    view.apply((x: 2, z: 0), mesher.buildPacked(2, 0, [openVol, ...ChunkMesher.noNeighbours]));
+    view.rebuild((x: 0, z: 0), budgetUsec: 100000);
+
+    expect(view.regionCount, 3);
+    view.updateVisibility(Vector3(8, 32, 8));
+    expect(view.visibleRegionCount, 2);
+    expect(view.culledRegionCount, 1);
+
+    // Moving camera into region (2, 0) flips visibility cleanly.
+    view.updateVisibility(Vector3(40, 32, 8));
+    expect(view.visibleRegionCount, 2);
+    expect(view.culledRegionCount, 1);
   });
 }

@@ -9,7 +9,7 @@ import '../noise/fast_noise_lite.dart';
 /// rock, wider caverns in the deep, and cave mouths near the surface only where
 /// the cave noise runs strong. Pure in world position, so every chunk agrees
 /// seamlessly across borders.
-class CaveCarver {
+final class CaveCarver {
   /// A carver over [cave] and [cavern] noise with the default shape.
   CaveCarver({
     required this.cave,

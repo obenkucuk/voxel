@@ -161,7 +161,31 @@ typedef _ShaderSlots = ({scene_gpu.UniformSlot frameInfo, scene_gpu.UniformSlot 
 /// and receives its model matrix as a uniform. This avoids a Matrix4 object
 /// and 80-byte transform/color record for every individual block.
 final class _VoxelBatch extends Geometry {
-  _VoxelBatch(this.count, this.kind, this.radius, this._lease);
+  factory _VoxelBatch(int count, VoxelMeshKind kind, double radius, PooledBufferLease<scene_gpu.DeviceBuffer>? lease) {
+    final transform = Float32List(20);
+    final frame = Float32List(20);
+    return _VoxelBatch._(
+      count,
+      kind,
+      radius,
+      lease,
+      transform,
+      ByteData.sublistView(transform),
+      frame,
+      ByteData.sublistView(frame),
+    );
+  }
+
+  _VoxelBatch._(
+    this.count,
+    this.kind,
+    this.radius,
+    this._lease,
+    this._transform,
+    this._transformBytes,
+    this._frame,
+    this._frameBytes,
+  );
   static final _uniformSlots = Expando<_ShaderSlots>('voxelUniformSlots');
   static _ShaderSlots _slotsFor(gpu.Shader shader) => _uniformSlots[shader] ??= (
     frameInfo: shader.getUniformSlot('FrameInfo'),
@@ -180,10 +204,10 @@ final class _VoxelBatch extends Geometry {
   );
 
   final int count;
-  final _transform = Float32List(20);
-  late final _transformBytes = ByteData.sublistView(_transform);
-  final _frame = Float32List(20);
-  late final _frameBytes = ByteData.sublistView(_frame);
+  final Float32List _transform;
+  final ByteData _transformBytes;
+  final Float32List _frame;
+  final ByteData _frameBytes;
 
   // RenderPass is intentionally absent from flutter_scene's public GPU
   // facade. Accept its backend-specific type at this narrow override seam;

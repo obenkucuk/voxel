@@ -10,8 +10,8 @@ import 'package:vector_math/vector_math.dart' as vm;
 final roundedBoxTemplate = RoundedBoxTemplate._();
 
 /// Radius-independent rounded box mesh template with deduplicated anchor-normal vertices.
-class RoundedBoxTemplate {
-  RoundedBoxTemplate._() {
+final class RoundedBoxTemplate {
+  factory RoundedBoxTemplate._() {
     final values = <double>[];
     void triangle(vm.Vector3 a, vm.Vector3 na, vm.Vector3 b, vm.Vector3 nb, vm.Vector3 c, vm.Vector3 nc) {
       vm.Vector3 position(vm.Vector3 anchor, vm.Vector3 normal) => anchor * 0.3 + normal * 0.2;
@@ -96,13 +96,14 @@ class RoundedBoxTemplate {
       });
       triangleIndices.add(index);
     }
-    vertices = Float32List.fromList(compact);
-    indices = Uint16List.fromList(triangleIndices);
+    return RoundedBoxTemplate._raw(Float32List.fromList(compact), Uint16List.fromList(triangleIndices));
   }
 
+  const RoundedBoxTemplate._raw(this.vertices, this.indices);
+
   /// Interleaved float32 vertex attributes `(anchorX, anchorY, anchorZ, normalX, normalY, normalZ)`.
-  late final Float32List vertices;
+  final Float32List vertices;
 
   /// Triangle vertex indices into [vertices].
-  late final Uint16List indices;
+  final Uint16List indices;
 }

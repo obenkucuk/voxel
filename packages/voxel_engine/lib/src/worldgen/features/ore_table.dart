@@ -1,5 +1,5 @@
 /// One ore of an [OreTable].
-class OreVein {
+final class OreVein {
   /// [block] below [belowY], where a vein cell's roll (0..9999) is under
   /// [upTo]. Rolls are shared: a table is read in order and the first vein
   /// whose depth and roll match wins, so `upTo` is a cumulative bound.
@@ -18,7 +18,7 @@ class OreVein {
 /// Ores by depth. A cell of 2 x 2 x 2 blocks rolls one vein, and a per-block
 /// roll thins it to [fill] per cent, so ore comes in clumps rather than
 /// specks.
-class OreTable {
+final class OreTable {
   /// [veins] tried in order.
   const OreTable(this.veins, {this.fill = 55});
 

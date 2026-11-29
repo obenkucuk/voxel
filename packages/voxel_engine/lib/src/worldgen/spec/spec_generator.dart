@@ -26,10 +26,10 @@ typedef PlacedStructure = ({String name, int x, int y, int z});
 /// [ChunkGenerator] the worker isolates run, and the queries a game asks of
 /// its terrain (a spawn point, the biome under the player, the structures on
 /// the map). Pure in (seed, position), so every isolate agrees.
-class SpecGenerator implements ChunkGenerator {
+final class SpecGenerator implements ChunkGenerator {
   /// The generator of [spec] for [seed]; throws [ArgumentError] when [ids]
   /// lacks a block the spec names or the spec has no land biome.
-  SpecGenerator(this.spec, Map<String, int> ids, this.seed) : _ids = ids {
+  factory SpecGenerator(WorldGenSpec spec, Map<String, int> ids, int seed) {
     if (spec.biomes.isEmpty) throw ArgumentError.value(spec.biomes, 'biomes', 'a world needs at least one land biome');
     final cavern = spec.cavern;
     if (cavern != null) {
@@ -46,18 +46,25 @@ class SpecGenerator implements ChunkGenerator {
         throw ArgumentError.value(cavern.roof, 'cavern.roof', 'the roof must be under the top of the world');
       }
     }
-    for (final name in spec.blockNames) {
-      _id(name);
+
+    int resolveId(String name) {
+      final id = ids[name];
+      if (id == null) throw ArgumentError.value(name, 'block', 'not in the game\'s block ids');
+      return id;
     }
-    _stone = _id(spec.stone);
-    _water = _id(spec.water);
-    _bedrock = spec.bedrock == null ? _stone : _id(spec.bedrock!);
-    _rock = Uint8List(ChunkSize.sizeY);
+
+    for (final name in spec.blockNames) {
+      resolveId(name);
+    }
+    final stone = resolveId(spec.stone);
+    final water = resolveId(spec.water);
+    final bedrock = spec.bedrock == null ? stone : resolveId(spec.bedrock!);
+    final rock = Uint8List(ChunkSize.sizeY);
     for (var y = 0; y < ChunkSize.sizeY; y++) {
-      _rock[y] = _stone;
+      rock[y] = stone;
       for (final s in spec.strata) {
         if (y < s.belowY) {
-          _rock[y] = _id(s.block);
+          rock[y] = resolveId(s.block);
           break;
         }
       }
@@ -65,34 +72,78 @@ class SpecGenerator implements ChunkGenerator {
     for (final b in [...spec.shores, ?spec.ocean, ?spec.beach]) {
       if (b.flats != null) throw ArgumentError.value(b.name, 'flats', 'only a land biome presses its ground flat');
     }
-    _land = [for (final b in spec.biomes) _compileBiome(b)];
+
+    final biomeByIndex = <_Biome>[];
+    _Biome compileBiome(Biome b) {
+      final pools = b.pools;
+      final compiled = _Biome(
+        b,
+        index: biomeByIndex.length,
+        top: resolveId(b.top),
+        under: resolveId(b.under),
+        ice: b.ice == null ? 0 : resolveId(b.ice!),
+        trees: [
+          for (final t in b.trees)
+            () {
+              final blocks = TreeBlocks(
+                log: resolveId(t.log),
+                leaves: resolveId(t.leaves),
+                vines: t.vines == null ? 0 : resolveId(t.vines!),
+              );
+              return (spec: t, blocks: blocks, palette: <int>[0, blocks.log, blocks.leaves, blocks.vines]);
+            }(),
+        ],
+        plants: [for (final p in b.plants) (spec: p, block: resolveId(p.block))],
+        covers: [for (final c in b.covers) (spec: c, block: resolveId(c.block))],
+        pools: pools == null
+            ? null
+            : (spec: pools, bed: resolveId(pools.bed), noise: simplexNoise(seed ^ 0x89ABCDE, 0.09 / pools.scale, 1)),
+      );
+      biomeByIndex.add(compiled);
+      return compiled;
+    }
+
+    final land = [for (final b in spec.biomes) compileBiome(b)];
     final plaza = spec.plaza;
+    _Biome? plazaBiome;
     if (plaza != null) {
       if (cavern != null) throw ArgumentError.value(plaza, 'plaza', 'a cavern has no ground to press flat');
       final i = spec.biomes.indexWhere((b) => b.name == plaza.biome);
       if (i < 0) throw ArgumentError.value(plaza.biome, 'plaza', 'not one of the land biomes');
-      _plazaBiome = _land[i];
+      plazaBiome = land[i];
     }
-    _flats = [
-      for (final b in _land)
+    final flats = [
+      for (final b in land)
         if (b.spec.flats != null) b,
     ];
-    _shores = [for (final b in spec.shores) _compileBiome(b)];
-    _ocean = spec.ocean == null ? null : _compileBiome(spec.ocean!);
-    _beach = spec.beach == null ? null : _compileBiome(spec.beach!);
+    final shores = [for (final b in spec.shores) compileBiome(b)];
+    final ocean = spec.ocean == null ? null : compileBiome(spec.ocean!);
+    final beach = spec.beach == null ? null : compileBiome(spec.beach!);
     var upTo = 0;
-    _ores = OreTable([
-      for (final o in spec.ores) OreVein(_id(o.block), belowY: o.belowY, upTo: upTo += (o.share * 10000).round()),
+    final ores = OreTable([
+      for (final o in spec.ores) OreVein(resolveId(o.block), belowY: o.belowY, upTo: upTo += (o.share * 10000).round()),
     ]);
-    _lava = spec.caves.lava == null ? 0 : _id(spec.caves.lava!);
-    _rockIds = {_stone, for (final s in spec.strata) _id(s.block), for (final o in spec.ores) _id(o.block)};
-    _liquidIds = {_water, if (_lava != 0) _lava};
-    _spreads = [..._land, ..._shores, ?_ocean, ?_beach].any((b) => b.plants.any((p) => p.spec.spread != 0));
-    _soft = {
-      for (final b in [..._land, ..._shores, ?_ocean, ?_beach])
-        for (final t in b.trees) ...[t.blocks.leaves, if (t.blocks.vines != 0) t.blocks.vines],
-    };
-    _canvas = TreeCanvas(isSoft: _soft.contains, groundAt: surfaceHeight, floorY: spec.seaLevel, hash: hash);
+    final lava = spec.caves.lava == null ? 0 : resolveId(spec.caves.lava!);
+    final rockLut = Uint8List(256)..[stone] = 1;
+    for (final s in spec.strata) {
+      rockLut[resolveId(s.block)] = 1;
+    }
+    for (final o in spec.ores) {
+      rockLut[resolveId(o.block)] = 1;
+    }
+    final liquidLut = Uint8List(256)..[water] = 1;
+    if (lava != 0) liquidLut[lava] = 1;
+    final allCompiled = [...land, ...shores, ?ocean, ?beach];
+    final spreads = allCompiled.any((b) => b.plants.any((p) => p.spec.spread != 0));
+    final softLut = Uint8List(256);
+    for (final b in allCompiled) {
+      for (final t in b.trees) {
+        softLut[t.blocks.leaves] = 1;
+        if (t.blocks.vines != 0) softLut[t.blocks.vines] = 1;
+      }
+    }
+    final structures = <({StructureSpec spec, StructureGrid grid})>[];
+    final byName = <String, StructureSpec>{};
     for (var i = 0; i < spec.structures.length; i++) {
       final s = spec.structures[i];
       final grid = StructureGrid(
@@ -102,31 +153,95 @@ class SpecGenerator implements ChunkGenerator {
         primeZ: 104729 + i * 97,
       );
       assert(s.structure.radius < grid.span ~/ 2, 'structure ${s.name} reaches past its region');
-      if (_byName.containsKey(s.name)) throw ArgumentError.value(s.name, 'structures', 'two structures share a name');
-      _structures.add((spec: s, grid: grid));
-      _byName[s.name] = s;
+      if (byName.containsKey(s.name)) throw ArgumentError.value(s.name, 'structures', 'two structures share a name');
+      structures.add((spec: s, grid: grid));
+      byName[s.name] = s;
     }
     final t = spec.terrain;
-    _continental = simplexNoise(seed, 0.0016 / t.scale, 3);
-    _hills = simplexNoise(seed ^ 0x1234567, 0.0055 / t.scale, 3);
-    _mountainMask = simplexNoise(seed ^ 0x2345678, 0.0028 / t.scale, 2);
-    _ridge = simplexNoise(seed ^ 0x3456789, 0.014 / t.scale, 3, FractalType.ridged);
-    _temperature = simplexNoise(seed ^ 0x456789A, 0.0020 / t.scale, 2);
-    _humidity = simplexNoise(seed ^ 0x56789AB, 0.0024 / t.scale, 2);
-    _river = simplexNoise(seed ^ 0x9ABCDEF, 0.0030 / t.scale, 2);
-    _caves = CaveCarver(
+    final caves = CaveCarver(
       cave: simplexNoise(seed ^ 0x6789ABC, 0.050, 2),
       cavern: simplexNoise(seed ^ 0x789ABCD, 0.020, 2),
       seaLevel: spec.seaLevel,
     );
-    _cavesGrid = _caves.createChunkGrid();
-    _columns = _Columns(this);
     var hangUpTo = 0;
-    _hangs = [
+    final hangs = [
       for (final p in cavern?.hangs ?? const <Plant>[])
-        (block: _id(p.block), upTo: hangUpTo += p.perMille, height: p.height),
+        (block: resolveId(p.block), upTo: hangUpTo += p.perMille, height: p.height),
     ];
-    if (cavern != null) _slab = simplexNoise(seed ^ 0x0A1B2C3, 0.030 / cavern.scale, 2);
+    final slab = cavern == null ? null : simplexNoise(seed ^ 0x0A1B2C3, 0.030 / cavern.scale, 2);
+
+    return SpecGenerator._(
+      spec: spec,
+      ids: ids,
+      seed: seed,
+      water: water,
+      bedrock: bedrock,
+      lava: lava,
+      rock: rock,
+      rockLut: rockLut,
+      liquidLut: liquidLut,
+      softLut: softLut,
+      spreads: spreads,
+      land: land,
+      shores: shores,
+      flats: flats,
+      plazaBiome: plazaBiome ?? land.first,
+      ocean: ocean,
+      beach: beach,
+      ores: ores,
+      caves: caves,
+      cavesGrid: caves.createChunkGrid(),
+      biomeByIndex: biomeByIndex,
+      continental: simplexNoise(seed, 0.0016 / t.scale, 3),
+      hills: simplexNoise(seed ^ 0x1234567, 0.0055 / t.scale, 3),
+      mountainMask: simplexNoise(seed ^ 0x2345678, 0.0028 / t.scale, 2),
+      ridge: simplexNoise(seed ^ 0x3456789, 0.014 / t.scale, 3, FractalType.ridged),
+      temperature: simplexNoise(seed ^ 0x456789A, 0.0020 / t.scale, 2),
+      humidity: simplexNoise(seed ^ 0x56789AB, 0.0024 / t.scale, 2),
+      river: simplexNoise(seed ^ 0x9ABCDEF, 0.0030 / t.scale, 2),
+      slab: slab,
+      hangs: hangs,
+      structures: structures,
+      byName: byName,
+    );
+  }
+
+  SpecGenerator._({
+    required this.spec,
+    required this._ids,
+    required this.seed,
+    required this._water,
+    required this._bedrock,
+    required this._lava,
+    required this._rock,
+    required this._rockLut,
+    required this._liquidLut,
+    required this._softLut,
+    required this._spreads,
+    required this._land,
+    required this._shores,
+    required this._flats,
+    required this._plazaBiome,
+    required this._ocean,
+    required this._beach,
+    required this._ores,
+    required this._caves,
+    required this._cavesGrid,
+    required this._biomeByIndex,
+    required this._continental,
+    required this._hills,
+    required this._mountainMask,
+    required this._ridge,
+    required this._temperature,
+    required this._humidity,
+    required this._river,
+    required this._slab,
+    required this._hangs,
+    required this._structures,
+    required this._byName,
+  }) {
+    _canvas = TreeCanvas(isSoft: _isSoftBlock, groundAt: surfaceHeight, floorY: spec.seaLevel, hash: hash);
+    _columns = _Columns(this);
   }
 
   /// What is generated.
@@ -136,37 +251,40 @@ class SpecGenerator implements ChunkGenerator {
   final int seed;
 
   final Map<String, int> _ids;
-  late final int _stone, _water, _bedrock, _lava;
-  late final Uint8List _rock;
-  late final Set<int> _rockIds, _liquidIds;
-  late final bool _spreads;
-  late final List<_Biome> _land, _shores;
+  final int _water, _bedrock, _lava;
+  final Uint8List _rock;
+  final Uint8List _rockLut, _liquidLut, _softLut;
+  final bool _spreads;
+  final List<_Biome> _land, _shores;
 
   /// The land biomes that press their ground flat, in order.
-  late final List<_Biome> _flats;
+  final List<_Biome> _flats;
 
   /// The biome the plaza wears (`WorldGenSpec.plaza`).
-  late final _Biome _plazaBiome;
-  late final _Biome? _ocean, _beach;
-  late final OreTable _ores;
-  late final Set<int> _soft;
+  final _Biome _plazaBiome;
+  final _Biome? _ocean, _beach;
+  final OreTable _ores;
   late final TreeCanvas _canvas;
   final TreePrefabCache _treePrefabs = TreePrefabCache();
-  late final CaveCarver _caves;
-  late final CaveChunkGrid _cavesGrid;
+  final CaveCarver _caves;
+  final CaveChunkGrid _cavesGrid;
   late final _Columns _columns;
-  final List<_Biome> _biomeByIndex = [];
+  final List<_Biome> _biomeByIndex;
   static const int _colCacheSize = 4096;
   static const int _colCacheMask = _colCacheSize - 1;
   final Int32List _colX = Int32List(_colCacheSize);
   final Int32List _colZ = Int32List(_colCacheSize);
   final Int32List _colPacked = Int32List(_colCacheSize);
   final Uint8List _colValid = Uint8List(_colCacheSize);
-  late final FastNoiseLite _continental, _hills, _mountainMask, _ridge, _temperature, _humidity, _river;
-  late final FastNoiseLite _slab;
-  late final List<({int block, int upTo, int height})> _hangs;
-  final List<({StructureSpec spec, StructureGrid grid})> _structures = [];
-  final Map<String, StructureSpec> _byName = {};
+  final FastNoiseLite _continental, _hills, _mountainMask, _ridge, _temperature, _humidity, _river;
+  final FastNoiseLite? _slab;
+  final List<({int block, int upTo, int height})> _hangs;
+  final List<({StructureSpec spec, StructureGrid grid})> _structures;
+  final Map<String, StructureSpec> _byName;
+
+  bool _isRockBlock(int id) => _rockLut[id] != 0;
+  bool _isLiquidBlock(int id) => _liquidLut[id] != 0;
+  bool _isSoftBlock(int id) => _softLut[id] != 0;
 
   /// Structure candidates already rolled, by structure and region: a site
   /// checks every earlier structure's around it, and every chunk asks again.
@@ -186,35 +304,6 @@ class SpecGenerator implements ChunkGenerator {
     final id = _ids[name];
     if (id == null) throw ArgumentError.value(name, 'block', 'not in the game\'s block ids');
     return id;
-  }
-
-  _Biome _compileBiome(Biome b) {
-    final pools = b.pools;
-    final compiled = _Biome(
-      b,
-      index: _biomeByIndex.length,
-      top: _id(b.top),
-      under: _id(b.under),
-      ice: b.ice == null ? 0 : _id(b.ice!),
-      trees: [
-        for (final t in b.trees)
-          () {
-            final blocks = TreeBlocks(
-              log: _id(t.log),
-              leaves: _id(t.leaves),
-              vines: t.vines == null ? 0 : _id(t.vines!),
-            );
-            return (spec: t, blocks: blocks, palette: <int>[0, blocks.log, blocks.leaves, blocks.vines]);
-          }(),
-      ],
-      plants: [for (final p in b.plants) (spec: p, block: _id(p.block))],
-      covers: [for (final c in b.covers) (spec: c, block: _id(c.block))],
-      pools: pools == null
-          ? null
-          : (spec: pools, bed: _id(pools.bed), noise: simplexNoise(seed ^ 0x89ABCDE, 0.09 / pools.scale, 1)),
-    );
-    _biomeByIndex.add(compiled);
-    return compiled;
   }
 
   /// The world's positional hash under [seed].
@@ -409,7 +498,7 @@ class SpecGenerator implements ChunkGenerator {
   bool _cavernOpen(int x, int y, int z) {
     final c = spec.cavern!;
     if (y <= c.floor || y >= c.roof) return false;
-    final n = _slab.getNoise3(x.toDouble(), y * 1.4, z.toDouble());
+    final n = _slab!.getNoise3(x.toDouble(), y * 1.4, z.toDouble());
     var edge = 0.0;
     if (y < c.floor + 6) edge = (c.floor + 6 - y) / 6.0;
     if (y > c.roof - 8) edge = math.max(edge, (y - (c.roof - 8)) / 8.0);
@@ -461,8 +550,8 @@ class SpecGenerator implements ChunkGenerator {
             writer: w,
             block: _id,
             surfaceAt: surfaceHeight,
-            isRock: _rockIds.contains,
-            isLiquid: _liquidIds.contains,
+            isRock: _isRockBlock,
+            isLiquid: _isLiquidBlock,
           ),
         );
       }
@@ -673,7 +762,7 @@ class SpecGenerator implements ChunkGenerator {
                 }
               }
               if (cliffFree) {
-                w.placePrefab(entry.prefab, wx, h, wz, palette: t.palette, over: _soft.contains);
+                w.placePrefab(entry.prefab, wx, h, wz, palette: t.palette, over: _isSoftBlock);
               } else {
                 _canvas.begin(wx, h, wz);
                 _drawTree(t.spec.shape, wx, h, wz, tall, patch.hash, t.blocks);
@@ -722,7 +811,7 @@ class SpecGenerator implements ChunkGenerator {
   /// canopy.
   void _stand(ChunkWriter w, int x, int h, int z, int block, int tall) {
     for (var i = 0; i < tall; i++) {
-      w.place(x, h + i, z, block, over: _soft.contains);
+      w.place(x, h + i, z, block, over: _isSoftBlock);
     }
   }
 
@@ -767,7 +856,7 @@ class SpecGenerator implements ChunkGenerator {
 
 typedef _TreeEntry = ({TreeSpec spec, TreeBlocks blocks, List<int> palette});
 
-class _Biome {
+final class _Biome {
   _Biome(
     this.spec, {
     required this.index,
@@ -792,7 +881,7 @@ class _Biome {
 
 /// Reusable column height/biome/pool scratch grid (`28 × 28`, covering the
 /// chunk plus `_treeReach = 6`) populated via [SpecGenerator]'s 2D column cache.
-class _Columns {
+final class _Columns {
   _Columns(this._g);
 
   static const int _ring = 6;

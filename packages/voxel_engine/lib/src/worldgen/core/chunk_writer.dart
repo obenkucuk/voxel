@@ -7,7 +7,7 @@ import '../../core/chunk_size.dart';
 /// the chunk is silently skipped, which is the point: a feature (a tree, a
 /// village) is drawn whole by every chunk it touches, and each keeps its own
 /// part, so the pieces meet at the borders without any chunk seeing another.
-class ChunkWriter {
+final class ChunkWriter {
   /// A writer over [blocks], the volume of chunk ([chunkX], [chunkZ]).
   ChunkWriter(this.blocks, this.chunkX, this.chunkZ) : ox = chunkX * ChunkSize.sizeX, oz = chunkZ * ChunkSize.sizeZ;
 

@@ -14,7 +14,7 @@ import '../core/chunk_writer.dart';
 /// Use: [begin] at the stump, draw with [ink] (or the shapes of `Trees`),
 /// then [print] into the chunk being generated. One canvas per generator; it
 /// is not reentrant.
-class TreeCanvas {
+final class TreeCanvas {
   /// A canvas [radius] blocks around the stump and [height] tall. [isSoft]
   /// names leaves and vines: a log is drawn over them, nothing is drawn over a
   /// log. [groundAt] gives a column's surface height (the first air cell): the
@@ -28,12 +28,11 @@ class TreeCanvas {
     required this.floorY,
     required this.hash,
   }) : _width = radius * 2 + 1,
-       _layer = (radius * 2 + 1) * (radius * 2 + 1) {
-    _canvas = Uint8List(_layer * height);
-    _kept = Uint8List(_layer * height);
-    _colHeight = Int32List(_layer);
-    _colStamp = Int32List(_layer);
-  }
+       _layer = (radius * 2 + 1) * (radius * 2 + 1),
+       _canvas = Uint8List((radius * 2 + 1) * (radius * 2 + 1) * height),
+       _kept = Uint8List((radius * 2 + 1) * (radius * 2 + 1) * height),
+       _colHeight = Int32List((radius * 2 + 1) * (radius * 2 + 1)),
+       _colStamp = Int32List((radius * 2 + 1) * (radius * 2 + 1));
 
   /// How far from the stump a block may be drawn, sideways.
   final int radius;
@@ -54,8 +53,8 @@ class TreeCanvas {
   final int Function(int x, int y, int z) hash;
 
   final int _width, _layer;
-  late final Uint8List _canvas, _kept;
-  late final Int32List _colHeight, _colStamp;
+  final Uint8List _canvas, _kept;
+  final Int32List _colHeight, _colStamp;
   final List<int> _painted = <int>[];
   final List<int> _walk = <int>[];
   int _serial = 0;
