@@ -180,7 +180,7 @@ class VoxelModel implements VoxelGridReader {
   int _revision = 0;
   int _lastNonRemovalRevision = 0;
   int _durabilityRevision = 0;
-  Map<VoxelCell, int>? _durabilityOverrides;
+  HashMap<int, int>? _durabilityOverrides;
   Map<VoxelCell, int>? _durabilitySnapshot;
 
   /// Durability is a positive unsigned 32-bit value for occupied cells.
@@ -190,13 +190,18 @@ class VoxelModel implements VoxelGridReader {
   int get durabilityRevision => _durabilityRevision;
 
   /// Immutable snapshot containing only occupied cells with durability above one.
-  Map<VoxelCell, int> get durabilityOverrides => _durabilityOverrides == null
-      ? const <VoxelCell, int>{}
-      : _durabilitySnapshot ??= Map.unmodifiable(_durabilityOverrides!);
+  Map<VoxelCell, int> get durabilityOverrides {
+    final overrides = _durabilityOverrides;
+    if (overrides == null) return const <VoxelCell, int>{};
+    return _durabilitySnapshot ??= Map.unmodifiable({
+      for (final entry in overrides.entries) PackedChunkKey(entry.key).toChunkKey: entry.value,
+    });
+  }
 
   int durabilityAt(int x, int y, int z) {
     if (colorAt(x, y, z) == 0) return 0;
-    return _durabilityOverrides?[(x: x, y: y, z: z)] ?? 1;
+    final overrides = _durabilityOverrides;
+    return overrides == null ? 1 : overrides[PackedChunkKey.fromCoords(x, y, z).raw] ?? 1;
   }
 
   static void _validateDurability(int value) {
@@ -209,17 +214,17 @@ class VoxelModel implements VoxelGridReader {
     _validateDurability(value);
     final previous = durabilityAt(x, y, z);
     if (previous == 0 || previous == value) return false;
-    _writeDurability((x: x, y: y, z: z), value);
+    _writeDurability(PackedChunkKey.fromCoords(x, y, z).raw, value);
     _durabilityRevision++;
     return true;
   }
 
-  void _writeDurability(VoxelCell cell, int value) {
+  void _writeDurability(int packedCell, int value) {
     _durabilitySnapshot = null;
     if (value > 1) {
-      (_durabilityOverrides ??= <VoxelCell, int>{})[cell] = value;
+      (_durabilityOverrides ??= HashMap<int, int>())[packedCell] = value;
     } else {
-      _durabilityOverrides?.remove(cell);
+      _durabilityOverrides?.remove(packedCell);
       if (_durabilityOverrides?.isEmpty ?? false) _durabilityOverrides = null;
     }
   }
@@ -357,7 +362,8 @@ class VoxelModel implements VoxelGridReader {
     var chunk = _chunkAtCoords(cx, cy, cz);
     final overrides = _durabilityOverrides;
     // Reuse the chunk lookup; ordinary models need no per-cell metadata key.
-    final previousOverride = overrides == null ? null : overrides[(x: x, y: y, z: z)];
+    final packedCell = overrides != null ? PackedChunkKey.fromCoords(x, y, z).raw : -1;
+    final previousOverride = overrides == null ? null : overrides[packedCell];
     if (chunk == null) {
       if (color == 0) return false;
       chunk = VoxelChunk();
@@ -385,7 +391,7 @@ class VoxelModel implements VoxelGridReader {
     final durabilityChanged = previousDurability != nextDurability;
     if (durabilityChanged) {
       if (nextDurability > 1 || previousOverride != null) {
-        _writeDurability((x: x, y: y, z: z), nextDurability);
+        _writeDurability(packedCell >= 0 ? packedCell : PackedChunkKey.fromCoords(x, y, z).raw, nextDurability);
       }
       _durabilityRevision++;
     }
@@ -426,7 +432,10 @@ class VoxelModel implements VoxelGridReader {
     if (shrinking) {
       final oldBlockCount = _blockCount;
       final oldOverrideCount = _durabilityOverrides?.length;
-      _durabilityOverrides?.removeWhere((cell, _) => !contains(cell.x, cell.y, cell.z));
+      _durabilityOverrides?.removeWhere((packed, _) {
+        final cell = PackedChunkKey(packed);
+        return !contains(cell.x, cell.y, cell.z);
+      });
       if (_durabilityOverrides?.isEmpty ?? false) _durabilityOverrides = null;
       if (oldOverrideCount != _durabilityOverrides?.length) {
         _durabilitySnapshot = null;
@@ -484,7 +493,7 @@ class VoxelModel implements VoxelGridReader {
   VoxelChange copyFrom(VoxelModel source) {
     if (identical(this, source)) return const VoxelChange();
     final chunks = [for (final entry in source._chunks.entries) MapEntry(entry.key, VoxelChunk.copy(entry.value))];
-    final durability = source._durabilityOverrides == null ? null : Map<VoxelCell, int>.of(source._durabilityOverrides!);
+    final durability = source._durabilityOverrides == null ? null : HashMap<int, int>.of(source._durabilityOverrides!);
     final resized = width != source.width || height != source.height || depth != source.depth;
     _width = source.width;
     _height = source.height;

@@ -9,10 +9,10 @@ final class VoxelViewPreset {
     this.fitToViewport = true,
     this.automaticRotationAxis = (x: 0, y: 1, z: 0),
     this.rotationPivotOffset,
-    this.shooterDepthOffset,
+    this.focusDepthOffset,
   }) : assert(verticalSpan > 0 && verticalSpan < double.infinity),
        assert(
-         shooterDepthOffset == null || (shooterDepthOffset > -double.infinity && shooterDepthOffset < double.infinity),
+         focusDepthOffset == null || (focusDepthOffset > -double.infinity && focusDepthOffset < double.infinity),
        ),
        assert(azimuth > -double.infinity && azimuth < double.infinity),
        assert(elevation > -double.infinity && elevation < double.infinity);
@@ -37,13 +37,12 @@ final class VoxelViewPreset {
   /// Rotation center relative to the initial camera target.
   final ({double x, double y, double z})? rotationPivotOffset;
 
-  /// Signed camera-forward distance from the board rotation pivot to the
-  /// deployed shooter's root plane, in board units. Captured independently of
-  /// targets and muzzle animation. Like verticalSpan and targetOffset, this
-  /// remains in scene units when the rendered cube pitch changes; conversion
-  /// into cell-center coordinates happens at the scene boundary.
-  /// Null uses the camera target plane.
-  final double? shooterDepthOffset;
+  /// Signed camera-forward distance from the rotation pivot to an authored
+  /// foreground/focal plane, in scene units. Like [verticalSpan] and
+  /// [targetOffset], this remains in scene units when the rendered cube pitch
+  /// changes; conversion into cell-center coordinates happens at the scene
+  /// boundary. Null uses the camera target plane.
+  final double? focusDepthOffset;
 
   @override
   bool operator ==(Object other) =>
@@ -56,7 +55,7 @@ final class VoxelViewPreset {
       fitToViewport == other.fitToViewport &&
       automaticRotationAxis == other.automaticRotationAxis &&
       rotationPivotOffset == other.rotationPivotOffset &&
-      shooterDepthOffset == other.shooterDepthOffset;
+      focusDepthOffset == other.focusDepthOffset;
 
   @override
   int get hashCode => Object.hash(
@@ -68,6 +67,6 @@ final class VoxelViewPreset {
     fitToViewport,
     automaticRotationAxis,
     rotationPivotOffset,
-    shooterDepthOffset,
+    focusDepthOffset,
   );
 }
