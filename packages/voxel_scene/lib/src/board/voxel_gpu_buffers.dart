@@ -6,6 +6,21 @@ import 'package:flutter_scene/src/gpu/gpu.dart' as scene_gpu;
 import 'package:voxel_engine/core.dart';
 import 'package:voxel_engine/meshing.dart';
 
+/// Creates a quarantined host-visible GPU buffer pool shared across board
+/// ([VoxelGpuRecordStore]) and terrain ([VoxelChunkView]) instanced renderers.
+QuarantinedBufferPool<scene_gpu.DeviceBuffer> createVoxelGpuBufferPool({
+  int quarantineFrames = 4,
+  int minBucketBytes = 4096,
+  int maxPooledBytes = 32 * 1024 * 1024,
+}) => QuarantinedBufferPool<scene_gpu.DeviceBuffer>(
+  allocate: (capacityBytes) =>
+      scene_gpu.gpuContext.createDeviceBuffer(scene_gpu.StorageMode.hostVisible, capacityBytes),
+  onEvict: scene_gpu.gpuHost.releaseBuffer,
+  quarantineFrames: quarantineFrames,
+  minBucketBytes: minBucketBytes,
+  maxPooledBytes: maxPooledBytes,
+);
+
 /// Process-lifetime static template vertex and index views shared by every
 /// [VoxelGeometry] and [InstancedTerrainGeometry] batch.
 final class SharedVoxelTemplates {
@@ -15,7 +30,6 @@ final class SharedVoxelTemplates {
     required this.quadVertices,
     required this.quadCornerUint32,
     required this.quadIndices,
-    required this.triangleIndices,
   });
 
   static SharedVoxelTemplates? _cached;
@@ -27,19 +41,17 @@ final class SharedVoxelTemplates {
   final scene_gpu.BufferView quadVertices;
   final scene_gpu.BufferView quadCornerUint32;
   final scene_gpu.BufferView quadIndices;
-  final scene_gpu.BufferView triangleIndices;
 
   static final _quad = Float32List.fromList([0, 1, 2, 3]);
   static final _quadUint32 = Uint32List.fromList([0, 1, 2, 3]);
   static final _quadIdx = Uint16List.fromList([0, 1, 2, 0, 2, 3]);
-  static final _triIdx = Uint16List.fromList([0, 1, 2]);
 
   static SharedVoxelTemplates _upload() {
     final roundedVerts = roundedBoxTemplate.vertices;
     final roundedIdx = roundedBoxTemplate.indices;
 
     final totalVertBytes = roundedVerts.lengthInBytes + _quad.lengthInBytes + _quadUint32.lengthInBytes;
-    final totalIdxBytes = roundedIdx.lengthInBytes + _quadIdx.lengthInBytes + _triIdx.lengthInBytes;
+    final totalIdxBytes = roundedIdx.lengthInBytes + _quadIdx.lengthInBytes;
     final buffers = scene_gpu.createGeometryBuffers(totalVertBytes, totalIdxBytes);
 
     var vOffset = 0;
@@ -81,14 +93,6 @@ final class SharedVoxelTemplates {
       offsetInBytes: iOffset,
       lengthInBytes: _quadIdx.lengthInBytes,
     );
-    iOffset += _quadIdx.lengthInBytes;
-
-    scene_gpu.writeGeometryData(buffers.index, _triIdx, destinationOffsetInBytes: iOffset);
-    final triIdxView = scene_gpu.BufferView(
-      buffers.index,
-      offsetInBytes: iOffset,
-      lengthInBytes: _triIdx.lengthInBytes,
-    );
 
     if (identical(buffers.vertex, buffers.index)) {
       buffers.vertex.flush(offsetInBytes: 0, lengthInBytes: totalVertBytes + totalIdxBytes);
@@ -103,20 +107,16 @@ final class SharedVoxelTemplates {
       quadVertices: quadVertView,
       quadCornerUint32: quadUint32View,
       quadIndices: quadIdxView,
-      triangleIndices: triIdxView,
     );
   }
 }
 
 /// Quarantined pool of dynamic per-region instance record buffers.
 final class VoxelGpuRecordStore {
-  final QuarantinedBufferPool<scene_gpu.DeviceBuffer> _pool = QuarantinedBufferPool<scene_gpu.DeviceBuffer>(
-    allocate: (capacityBytes) => scene_gpu.gpuContext.createDeviceBuffer(scene_gpu.StorageMode.hostVisible, capacityBytes),
-    onEvict: scene_gpu.gpuHost.releaseBuffer,
-    quarantineFrames: 4,
-    minBucketBytes: 4096,
-    maxPooledBytes: 16 * 1024 * 1024,
-  );
+  VoxelGpuRecordStore({QuarantinedBufferPool<scene_gpu.DeviceBuffer>? pool})
+    : _pool = pool ?? createVoxelGpuBufferPool(maxPooledBytes: 16 * 1024 * 1024);
+
+  final QuarantinedBufferPool<scene_gpu.DeviceBuffer> _pool;
 
   void advanceFrame() => _pool.advanceFrame();
 

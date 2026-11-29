@@ -67,7 +67,10 @@ class ChunkStreamer {
   static ChunkPos chunkOfXZ(int x, int z) => (x: x >> ChunkSize.shiftX, z: z >> ChunkSize.shiftZ);
 
   /// Web-safe 52-bit packed chunk column key supporting `±33,554,432` chunks per axis.
-  static int keyOf(int cx, int cz) => ((cx + 0x2000000) * 0x4000000) + (cz + 0x2000000);
+  @pragma('vm:prefer-inline')
+  @pragma('dart2js:tryInline')
+  @pragma('wasm:prefer-inline')
+  static int keyOf(int cx, int cz) => PackedChunkPos.fromCoords(cx, cz).raw;
 
   final VoxelBlockTable table;
   final ChunkMeshSink sink;

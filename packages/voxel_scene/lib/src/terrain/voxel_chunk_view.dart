@@ -7,19 +7,24 @@ import 'package:flutter_scene/src/gpu/gpu.dart' as scene_gpu;
 import 'package:vector_math/vector_math.dart';
 import 'package:voxel_engine/core.dart';
 
+import '../board/voxel_gpu_buffers.dart';
 import 'instanced_terrain_geometry.dart';
 import 'terrain_material.dart';
 
 /// Region-batched GPU-instanced [ChunkMeshSink] drawing all terrain passes
 /// (solid, cutout, glow, liquid) in 12 bytes per quad via [InstancedTerrainGeometry].
-class VoxelChunkView implements ChunkMeshSink {
-  VoxelChunkView({String rootName = 'World', this.regionChunks = 4})
-    : assert(regionChunks >= 1, 'A region must contain at least one chunk'),
-      assert(
-        regionChunks * ChunkSize.sizeX <= 64 && regionChunks * ChunkSize.sizeZ <= 64,
-        '12-byte TerrainQuadRecord region span supports up to 64 m horizontally',
-      ),
-      root = Node(name: rootName) {
+final class VoxelChunkView implements ChunkMeshSink {
+  VoxelChunkView({
+    String rootName = 'World',
+    this.regionChunks = 4,
+    QuarantinedBufferPool<scene_gpu.DeviceBuffer>? recordPool,
+  }) : assert(regionChunks >= 1, 'A region must contain at least one chunk'),
+       assert(
+         regionChunks * ChunkSize.sizeX <= 64 && regionChunks * ChunkSize.sizeZ <= 64,
+         '12-byte TerrainQuadRecord region span supports up to 64 m horizontally',
+       ),
+       root = Node(name: rootName),
+       _injectedRecordPool = recordPool {
     matSolid = TerrainMaterial()
       ..roughnessFactor = 1.0
       ..metallicFactor = 0.0
@@ -55,14 +60,9 @@ class VoxelChunkView implements ChunkMeshSink {
   final Set<ChunkPos> _dirty = {};
   bool _frameAdvancedExternally = false;
 
-  late final QuarantinedBufferPool<scene_gpu.DeviceBuffer> _recordPool = QuarantinedBufferPool<scene_gpu.DeviceBuffer>(
-    allocate: (capacityBytes) =>
-        scene_gpu.gpuContext.createDeviceBuffer(scene_gpu.StorageMode.hostVisible, capacityBytes),
-    onEvict: scene_gpu.gpuHost.releaseBuffer,
-    quarantineFrames: 4,
-    minBucketBytes: 4096,
-    maxPooledBytes: 32 * 1024 * 1024,
-  );
+  final QuarantinedBufferPool<scene_gpu.DeviceBuffer>? _injectedRecordPool;
+  late final QuarantinedBufferPool<scene_gpu.DeviceBuffer> _recordPool =
+      _injectedRecordPool ?? createVoxelGpuBufferPool(maxPooledBytes: 32 * 1024 * 1024);
 
   int get chunkCount => _chunks.length;
   int get regionCount => _regions.length;

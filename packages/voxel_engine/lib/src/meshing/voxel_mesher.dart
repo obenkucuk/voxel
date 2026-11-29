@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:collection/collection.dart';
 
+import '../core/lru_cache.dart';
 import '../core/voxel_bit_ops.dart';
 import '../core/voxel_model.dart';
 import 'voxel_mesh_types.dart';
@@ -42,16 +43,21 @@ List<VoxelMeshPart> _meshRegionWithScratch(VoxelMeshJob job, _CompositeScratch s
 /// Actual source/halo values are compared, so skipped jobs, replacements and
 /// unknown edits cannot leave stale geometry. Output buffers never alias cache.
 final class VoxelMesher {
-  VoxelMesher({this.maxCachedBytes = 8 * 1024 * 1024, this.maxCachedRegions = 8});
+  VoxelMesher({this.maxCachedBytes = 8 * 1024 * 1024, this.maxCachedRegions = 8})
+    : _cache = LruCache<int, _RegionMeshCache>(
+        maxEntries: maxCachedRegions,
+        maxBytes: maxCachedBytes,
+        sizeOf: (entry) => entry.bytes,
+      );
   final int maxCachedBytes, maxCachedRegions;
   final _scratch = _CompositeScratch();
-  final LinkedHashMap<int, _RegionMeshCache> _cache = LinkedHashMap();
+  final LruCache<int, _RegionMeshCache> _cache;
   final LinkedHashSet<int> _recent = LinkedHashSet();
-  int _bytes = 0, _full = 0, _incremental = 0, _slices = 0;
+  int _full = 0, _incremental = 0, _slices = 0;
 
   Map<String, int> get measurementStats => {
     'mesherCachedRegions': _cache.length,
-    'mesherCacheBytesEstimate': _bytes,
+    'mesherCacheBytesEstimate': _cache.bytes,
     'mesherFullBuilds': _full,
     'mesherIncrementalUpdates': _incremental,
     'mesherRebuiltRoundedSlices': _slices,
@@ -59,8 +65,7 @@ final class VoxelMesher {
 
   List<VoxelMeshPart> mesh(VoxelMeshJob job) {
     final regionKey = PackedChunkKey.fromKey(job.region).raw;
-    var entry = _cache.remove(regionKey);
-    if (entry != null) _bytes -= entry.bytes;
+    var entry = _cache.take(regionKey);
     final supported = job.step == 1 && job.rounded;
     if (!supported || maxCachedRegions <= 0 || maxCachedBytes <= 0) {
       _recent.remove(regionKey);
@@ -93,22 +98,13 @@ final class VoxelMesher {
     }
     _slices += entry.rebuiltSlices;
     entry.valid = true;
-    final bytes = entry.bytes;
-    if (bytes <= maxCachedBytes) {
-      _cache[regionKey] = entry;
-      _bytes += bytes;
-      while (_cache.length > maxCachedRegions || _bytes > maxCachedBytes) {
-        final first = _cache.keys.first;
-        _bytes -= _cache.remove(first)!.bytes;
-      }
-    }
+    _cache.put(regionKey, entry);
     return parts;
   }
 
   void clear() {
     _cache.clear();
     _recent.clear();
-    _bytes = 0;
   }
 }
 

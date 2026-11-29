@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:vector_math/vector_math.dart';
 
+import 'bounded_chunk_table.dart';
 import 'ivec3.dart';
 import 'voxel_box_model.dart';
 import 'voxel_chunk.dart';
@@ -105,7 +106,7 @@ class VoxelModel implements VoxelGridReader {
           key.x * 16 >= width ||
           key.y * 16 >= height ||
           key.z * 16 >= depth ||
-          result._chunks.containsKey(packed)) {
+          result._chunks.containsPacked(packed)) {
         throw const FormatException('Invalid compiled chunk key.');
       }
       final chunk = VoxelChunk.fromCompiledBytes(entry.bytes);
@@ -121,8 +122,7 @@ class VoxelModel implements VoxelGridReader {
         });
       }
       chunk.revision = entry.revision;
-      result._chunks[packed] = chunk;
-      result._setFlatChunk(key.x, key.y, key.z, chunk);
+      result._chunks.setAt(key.x, key.y, key.z, chunk);
       result._blockCount += chunk.count;
       totalRevision += chunk.revision;
     }
@@ -172,9 +172,9 @@ class VoxelModel implements VoxelGridReader {
   VoxelModel({required int width, required int height, required int depth})
     : _width = width,
       _height = height,
-      _depth = depth {
+      _depth = depth,
+      _chunks = BoundedChunkTable<VoxelChunk>(width: width, height: height, depth: depth) {
     _validateSize(width, height, depth);
-    _initFlatChunks();
   }
 
   int _width, _height, _depth;
@@ -255,70 +255,15 @@ class VoxelModel implements VoxelGridReader {
 
   /// Later geometry revisions consist entirely of individual occupied-to-empty edits.
   int get lastNonRemovalRevision => _lastNonRemovalRevision;
-  static const _maxFlatChunks = 4096;
-  final HashMap<int, VoxelChunk> _chunks = HashMap();
-  int _chunksX = 0, _chunksY = 0, _chunksZ = 0;
-  List<VoxelChunk?>? _flatChunks;
-  int _lastChunkKey = -1;
-  VoxelChunk? _lastChunk;
-
-  void _initFlatChunks() {
-    _chunksX = (_width + 15) >> 4;
-    _chunksY = (_height + 15) >> 4;
-    _chunksZ = (_depth + 15) >> 4;
-    final total = _chunksX * _chunksY * _chunksZ;
-    _flatChunks = total > 0 && total <= _maxFlatChunks ? List<VoxelChunk?>.filled(total, null) : null;
-  }
-
-  void _rebuildFlatChunks() {
-    _initFlatChunks();
-    final flat = _flatChunks;
-    if (flat == null) return;
-    for (final entry in _chunks.entries) {
-      final key = PackedChunkKey(entry.key);
-      final cx = key.x, cy = key.y, cz = key.z;
-      if (cx >= 0 && cx < _chunksX && cy >= 0 && cy < _chunksY && cz >= 0 && cz < _chunksZ) {
-        flat[(cy * _chunksZ + cz) * _chunksX + cx] = entry.value;
-      }
-    }
-  }
-
-  void _setFlatChunk(int cx, int cy, int cz, VoxelChunk? chunk) {
-    final flat = _flatChunks;
-    if (flat != null && cx >= 0 && cx < _chunksX && cy >= 0 && cy < _chunksY && cz >= 0 && cz < _chunksZ) {
-      flat[(cy * _chunksZ + cz) * _chunksX + cx] = chunk;
-    }
-  }
-
-  void _invalidateLastChunk() {
-    _lastChunkKey = -1;
-    _lastChunk = null;
-  }
-
-  VoxelChunk? _chunkByPacked(int packed) {
-    if (packed == _lastChunkKey) return _lastChunk;
-    final chunk = _chunks[packed];
-    _lastChunkKey = packed;
-    _lastChunk = chunk;
-    return chunk;
-  }
+  final BoundedChunkTable<VoxelChunk> _chunks;
 
   @pragma('vm:prefer-inline')
   @pragma('dart2js:tryInline')
   @pragma('wasm:prefer-inline')
-  VoxelChunk? _chunkAtCoords(int cx, int cy, int cz) {
-    final flat = _flatChunks;
-    if (flat != null) {
-      if (cx < 0 || cx >= _chunksX || cy < 0 || cy >= _chunksY || cz < 0 || cz >= _chunksZ) {
-        return null;
-      }
-      return flat[(cy * _chunksZ + cz) * _chunksX + cx];
-    }
-    return cx < 0 || cy < 0 || cz < 0 ? null : _chunkByPacked(PackedChunkKey.fromCoords(cx, cy, cz).raw);
-  }
+  VoxelChunk? _chunkAtCoords(int cx, int cy, int cz) => _chunks.at(cx, cy, cz);
 
   int get chunkCount => _chunks.length;
-  Iterable<ChunkKey> get chunkKeys => _chunks.keys.map((raw) => PackedChunkKey(raw).toChunkKey);
+  Iterable<ChunkKey> get chunkKeys => _chunks.packedKeys.map((raw) => PackedChunkKey(raw).toChunkKey);
   bool hasChunk(ChunkKey key) => hasChunkAt(key.x, key.y, key.z);
   bool hasChunkAt(int cx, int cy, int cz) => _chunkAtCoords(cx, cy, cz) != null;
   bool isChunkFullySolid(ChunkKey key) => _chunkAtCoords(key.x, key.y, key.z)?.isFullySolid ?? false;
@@ -342,7 +287,7 @@ class VoxelModel implements VoxelGridReader {
 
   void compactChunk(ChunkKey key) {
     if (key.x < 0 || key.y < 0 || key.z < 0) return;
-    _chunkByPacked(PackedChunkKey.fromKey(key).raw)?.compact();
+    _chunkAtCoords(key.x, key.y, key.z)?.compact();
   }
 
   Map<String, Object> get storageStats {
@@ -391,7 +336,6 @@ class VoxelModel implements VoxelGridReader {
     // This renderer's solid blocks are opaque; empty cells have value zero.
     final color = argb >>> 24 == 0 ? 0 : argb | 0xFF000000;
     final cx = x >> 4, cy = y >> 4, cz = z >> 4;
-    final packed = PackedChunkKey.fromCoords(cx, cy, cz).raw;
     final index = localIndex(x, y, z);
     var chunk = _chunkAtCoords(cx, cy, cz);
     final overrides = _durabilityOverrides;
@@ -401,10 +345,7 @@ class VoxelModel implements VoxelGridReader {
     if (chunk == null) {
       if (color == 0) return false;
       chunk = VoxelChunk();
-      _chunks[packed] = chunk;
-      _setFlatChunk(cx, cy, cz, chunk);
-      _lastChunkKey = packed;
-      _lastChunk = chunk;
+      _chunks.setAt(cx, cy, cz, chunk);
     }
     final oldCount = chunk.count;
     final geometryChanged = chunk.set(index, color);
@@ -417,9 +358,7 @@ class VoxelModel implements VoxelGridReader {
       if (countDelta >= 0) _lastNonRemovalRevision = _revision;
       _blockCount += chunk.count - oldCount;
       if (chunk.count == 0) {
-        _chunks.remove(packed);
-        _setFlatChunk(cx, cy, cz, null);
-        if (_lastChunkKey == packed) _invalidateLastChunk();
+        _chunks.removeAt(cx, cy, cz);
       }
     }
     final durabilityChanged = previousDurability != nextDurability;
@@ -498,20 +437,17 @@ class VoxelModel implements VoxelGridReader {
         }
       }
       for (final packed in remove) {
-        _chunks.remove(packed);
+        _chunks.removePacked(packed);
       }
-      if (remove.isNotEmpty) _invalidateLastChunk();
       if (_blockCount != oldBlockCount) _durabilityRevision++;
     }
-    _rebuildFlatChunks();
+    _chunks.resize(width, height, depth);
     return VoxelChange(chunks: changed, resized: true);
   }
 
   VoxelChange clear() {
     if (_chunks.isEmpty) return const VoxelChange();
     _chunks.clear();
-    _flatChunks?.fillRange(0, _flatChunks!.length, null);
-    _invalidateLastChunk();
     _durabilityOverrides = null;
     _durabilitySnapshot = null;
     _durabilityRevision++;
@@ -532,11 +468,7 @@ class VoxelModel implements VoxelGridReader {
     _width = source.width;
     _height = source.height;
     _depth = source.depth;
-    _chunks
-      ..clear()
-      ..addEntries(chunks);
-    _rebuildFlatChunks();
-    _invalidateLastChunk();
+    _chunks.replaceAll(chunks, width: _width, height: _height, depth: _depth);
     _durabilityOverrides = durability;
     _durabilitySnapshot = null;
     _blockCount = source._blockCount;
@@ -581,7 +513,7 @@ class VoxelModel implements VoxelGridReader {
   /// Iterate one allocated chunk without walking unrelated model data.
   Iterable<({int x, int y, int z, int color})> blocksInChunk(ChunkKey key) sync* {
     if (key.x < 0 || key.y < 0 || key.z < 0) return;
-    final chunk = _chunkByPacked(PackedChunkKey.fromKey(key).raw);
+    final chunk = _chunkAtCoords(key.x, key.y, key.z);
     if (chunk == null) return;
     final ox = key.x * 16, oy = key.y * 16, oz = key.z * 16;
     for (final block in chunk.entries) {
@@ -678,8 +610,7 @@ class VoxelIndexedWriter {
         }
       }
       chunk.revision = buffer.revision;
-      result._chunks[PackedChunkKey.fromKey(entry.key).raw] = chunk;
-      result._setFlatChunk(entry.key.x, entry.key.y, entry.key.z, chunk);
+      result._chunks.setAt(entry.key.x, entry.key.y, entry.key.z, chunk);
       result._blockCount += buffer.count;
       result._revision += buffer.revision;
     }

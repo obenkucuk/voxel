@@ -6,3 +6,4 @@ export 'src/shape/selection_box.dart';
 export 'src/shape/voxel_analytical_shape.dart';
 export 'src/shape/voxel_block_shape.dart';
 export 'src/shape/voxel_rounded_occlusion.dart';
+export 'src/shape/voxel_shape_primitive.dart';

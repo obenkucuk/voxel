@@ -113,11 +113,12 @@ final class VoxelMaskGrid {
     return _chunks[packChunkKey(cx, cy, cz)];
   }
 
-  /// Packs non-negative chunk coordinates (`0..65535`) into a Web-safe 51-bit key.
-  static int packChunkKey(int cx, int cy, int cz) {
-    assert(cx >= 0 && cy >= 0 && cz >= 0 && cx < 65536 && cy < 65536 && cz < 65536);
-    return (cx * 0x100000000) + (cy << 16) + cz;
-  }
+  /// Packs non-negative chunk coordinates (`0..131071`) into the canonical
+  /// Web-safe 51-bit [PackedChunkKey] layout.
+  @pragma('vm:prefer-inline')
+  @pragma('dart2js:tryInline')
+  @pragma('wasm:prefer-inline')
+  static int packChunkKey(int cx, int cy, int cz) => PackedChunkKey.fromCoords(cx, cy, cz).raw;
 
   /// Whether the given `16³` chunk contains at least one occupied cell.
   bool hasChunk(ChunkKey chunk) => chunkAt(chunk.x, chunk.y, chunk.z) != null;

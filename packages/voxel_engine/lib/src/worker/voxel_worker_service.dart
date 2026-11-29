@@ -1,7 +1,9 @@
+import 'dart:collection';
 import 'dart:typed_data';
 
 import 'package:squadron/squadron.dart';
 
+import '../core/bounded_chunk_table.dart';
 import '../core/voxel_preparation_profile.dart';
 import '../codec/vox_reader.dart';
 import '../core/voxel_chunk_snapshot.dart';
@@ -203,14 +205,16 @@ class VoxelWorkerService implements WorkerService {
     final session = _sessions.putIfAbsent(_integer(args[0]), _MeshSession.new);
     final watch = Stopwatch()..start();
     for (final key in args[10] as List) {
-      session.cache.remove(decodeChunkKey(key));
+      session.cache.remove(PackedChunkKey.fromKey(decodeChunkKey(key)).raw);
     }
     for (final value in args[9] as List) {
       final update = value as List;
-      session.cache[decodeChunkKey(update[0])] = VoxelChunkSnapshot.decode(unpackBytes(update[1] as Object));
+      session.cache[PackedChunkKey.fromKey(decodeChunkKey(update[0])).raw] = VoxelChunkSnapshot.decode(
+        unpackBytes(update[1] as Object),
+      );
     }
     final keys = (args[8] as List).map(decodeChunkKey);
-    final chunks = {for (final key in keys) key: session.cache[key]!};
+    final chunks = {for (final key in keys) key: session.cache[PackedChunkKey.fromKey(key).raw]!};
     if (session.cache.length > VoxelWorkerCommand.maxCachedChunks) {
       throw StateError('Worker snapshot cache exceeded its bound.');
     }
@@ -257,24 +261,20 @@ class VoxelWorkerService implements WorkerService {
   }
 }
 
-class _MeshSession {
-  final cache = <ChunkKey, VoxelChunkSnapshot>{};
+final class _MeshSession {
+  final cache = HashMap<int, VoxelChunkSnapshot>();
   final mesher = VoxelMesher();
   int jobs = 0, decodeMicros = 0, meshMicros = 0, packMicros = 0;
 }
 
-class _ScanModelState implements VoxelGridReader {
+final class _ScanModelState implements VoxelGridReader {
   _ScanModelState({required this.width, required this.height, required this.depth})
-    : _chunksX = (width + 15) >> 4,
-      _chunksY = (height + 15) >> 4,
-      _chunksZ = (depth + 15) >> 4 {
-    final total = _chunksX * _chunksY * _chunksZ;
-    if (total > 0 && total <= 65536) {
-      _flat = List<VoxelChunkSnapshot?>.filled(total, null);
-    } else {
-      _sparse = <ChunkKey, VoxelChunkSnapshot>{};
-    }
-  }
+    : _chunks = BoundedChunkTable<VoxelChunkSnapshot>(
+        width: width,
+        height: height,
+        depth: depth,
+        maxFlatChunks: 65536,
+      );
 
   @override
   int get minX => 0;
@@ -301,69 +301,35 @@ class _ScanModelState implements VoxelGridReader {
   @override
   final int depth;
 
-  final int _chunksX;
-  final int _chunksY;
-  final int _chunksZ;
-  List<VoxelChunkSnapshot?>? _flat;
-  Map<ChunkKey, VoxelChunkSnapshot>? _sparse;
+  final BoundedChunkTable<VoxelChunkSnapshot> _chunks;
   bool _boundsDirty = true;
   ({int minX, int minY, int minZ, int maxX, int maxY, int maxZ})? _cachedBounds;
 
   void setChunk(int cx, int cy, int cz, VoxelChunkSnapshot snapshot) {
     _boundsDirty = true;
-    final flat = _flat;
-    if (flat != null) {
-      if (cx >= 0 && cx < _chunksX && cy >= 0 && cy < _chunksY && cz >= 0 && cz < _chunksZ) {
-        flat[(cy * _chunksZ + cz) * _chunksX + cx] = snapshot;
-      }
-      return;
-    }
-    _sparse![(x: cx, y: cy, z: cz)] = snapshot;
+    _chunks.setAt(cx, cy, cz, snapshot);
   }
 
   void removeChunk(int cx, int cy, int cz) {
     _boundsDirty = true;
-    final flat = _flat;
-    if (flat != null) {
-      if (cx >= 0 && cx < _chunksX && cy >= 0 && cy < _chunksY && cz >= 0 && cz < _chunksZ) {
-        flat[(cy * _chunksZ + cz) * _chunksX + cx] = null;
-      }
-      return;
-    }
-    _sparse!.remove((x: cx, y: cy, z: cz));
+    _chunks.removeAt(cx, cy, cz);
   }
 
   ({int minX, int minY, int minZ, int maxX, int maxY, int maxZ})? occupiedBounds() {
     if (!_boundsDirty) return _cachedBounds;
     _boundsDirty = false;
-    var minCx = _chunksX, minCy = _chunksY, minCz = _chunksZ;
+    if (_chunks.isEmpty) return _cachedBounds = null;
+    var minCx = _chunks.chunksX, minCy = _chunks.chunksY, minCz = _chunks.chunksZ;
     var maxCx = -1, maxCy = -1, maxCz = -1;
-    final flat = _flat;
-    if (flat != null) {
-      var idx = 0;
-      for (var cy = 0; cy < _chunksY; cy++) {
-        for (var cz = 0; cz < _chunksZ; cz++) {
-          for (var cx = 0; cx < _chunksX; cx++, idx++) {
-            if (flat[idx] != null) {
-              if (cx < minCx) minCx = cx;
-              if (cy < minCy) minCy = cy;
-              if (cz < minCz) minCz = cz;
-              if (cx > maxCx) maxCx = cx;
-              if (cy > maxCy) maxCy = cy;
-              if (cz > maxCz) maxCz = cz;
-            }
-          }
-        }
-      }
-    } else {
-      for (final k in _sparse!.keys) {
-        if (k.x < minCx) minCx = k.x;
-        if (k.y < minCy) minCy = k.y;
-        if (k.z < minCz) minCz = k.z;
-        if (k.x > maxCx) maxCx = k.x;
-        if (k.y > maxCy) maxCy = k.y;
-        if (k.z > maxCz) maxCz = k.z;
-      }
+    for (final packed in _chunks.packedKeys) {
+      final k = PackedChunkKey(packed);
+      final cx = k.x, cy = k.y, cz = k.z;
+      if (cx < minCx) minCx = cx;
+      if (cy < minCy) minCy = cy;
+      if (cz < minCz) minCz = cz;
+      if (cx > maxCx) maxCx = cx;
+      if (cy > maxCy) maxCy = cy;
+      if (cz > maxCz) maxCz = cz;
     }
     if (maxCx < 0) return _cachedBounds = null;
     final maxX = (maxCx + 1) * 16;
@@ -380,17 +346,8 @@ class _ScanModelState implements VoxelGridReader {
   }
 
   @override
-  VoxelChunkReader? chunkAt(int cx, int cy, int cz) {
-    final flat = _flat;
-    if (flat != null) {
-      if (cx < 0 || cx >= _chunksX || cy < 0 || cy >= _chunksY || cz < 0 || cz >= _chunksZ) {
-        return null;
-      }
-      return flat[(cy * _chunksZ + cz) * _chunksX + cx];
-    }
-    return _sparse![(x: cx, y: cy, z: cz)];
-  }
+  VoxelChunkReader? chunkAt(int cx, int cy, int cz) => _chunks.at(cx, cy, cz);
 
   @override
-  VoxelChunkReader? chunkReader(ChunkKey key) => chunkAt(key.x, key.y, key.z);
+  VoxelChunkReader? chunkReader(ChunkKey key) => _chunks.at(key.x, key.y, key.z);
 }

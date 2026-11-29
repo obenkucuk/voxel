@@ -1,18 +1,15 @@
 import 'dart:collection';
 import 'dart:typed_data';
 
+import '../core/bounded_chunk_table.dart';
 import '../core/voxel_model.dart';
 
 /// Geometry-only occupancy hierarchy for skipping empty rounded facade spans.
 final class VoxelRayIndex {
   VoxelRayIndex(this.model);
 
-  static const _maxFlatChunks = 4096;
-
   final VoxelModel model;
-  final HashMap<int, _ChunkMask> _chunks = HashMap();
-  int _chunksX = 0, _chunksY = 0, _chunksZ = 0;
-  List<_ChunkMask?>? _flatChunks;
+  final BoundedChunkTable<_ChunkMask> _chunks = BoundedChunkTable(width: 0, height: 0, depth: 0);
   // One lazily allocated page per visited 16x16 group of projection tiles.
   final HashMap<int, Int32List> _depthPages = HashMap();
   int _revision = -1;
@@ -24,37 +21,19 @@ final class VoxelRayIndex {
       _depthPages.length * 256 * 4 + _chunks.values.fold<int>(0, (sum, chunk) => sum + chunk.bits.lengthInBytes);
   int get buildCount => _buildCount;
 
-  void _initFlatChunks() {
-    _chunksX = (_width + 15) >> 4;
-    _chunksY = (_height + 15) >> 4;
-    _chunksZ = (_depth + 15) >> 4;
-    final total = _chunksX * _chunksY * _chunksZ;
-    _flatChunks = total > 0 && total <= _maxFlatChunks ? List<_ChunkMask?>.filled(total, null) : null;
-  }
-
-  void _setFlatChunk(int cx, int cy, int cz, _ChunkMask? mask) {
-    final flat = _flatChunks;
-    if (flat != null && cx >= 0 && cx < _chunksX && cy >= 0 && cy < _chunksY && cz >= 0 && cz < _chunksZ) {
-      flat[(cy * _chunksZ + cz) * _chunksX + cx] = mask;
-    }
-  }
-
   /// Mutable cursor belongs to one ray; cached masks are immutable snapshots.
   VoxelRayCursor query() {
     if (_revision != model.revision) {
       _depthPages.clear();
       if (_width != model.width || _height != model.height || _depth != model.depth) {
-        _chunks.clear();
         _width = model.width;
         _height = model.height;
         _depth = model.depth;
-        _initFlatChunks();
+        _chunks.clear(width: _width, height: _height, depth: _depth);
       } else {
         _chunks.removeWhere((packed, _) {
           final key = PackedChunkKey(packed);
-          if (model.hasChunkAt(key.x, key.y, key.z)) return false;
-          _setFlatChunk(key.x, key.y, key.z, null);
-          return true;
+          return !model.hasChunkAt(key.x, key.y, key.z);
         });
       }
       _revision = model.revision;
@@ -67,15 +46,7 @@ final class VoxelRayIndex {
     final source = model.chunkAt(cx, cy, cz);
     if (source == null) return null;
     final revision = model.chunkRevisionAt(cx, cy, cz)!;
-    final flat = _flatChunks;
-    final _ChunkMask? previous;
-    int packed = -1;
-    if (flat != null && cx < _chunksX && cy < _chunksY && cz < _chunksZ) {
-      previous = flat[(cy * _chunksZ + cz) * _chunksX + cx];
-    } else {
-      packed = PackedChunkKey.fromCoords(cx, cy, cz).raw;
-      previous = _chunks[packed];
-    }
+    final previous = _chunks.at(cx, cy, cz);
     if (previous != null && identical(previous.source, source) && previous.revision == revision) {
       return previous;
     }
@@ -112,9 +83,7 @@ final class VoxelRayIndex {
       });
     }
     final result = _ChunkMask(source, revision, bits);
-    if (packed < 0) packed = PackedChunkKey.fromCoords(cx, cy, cz).raw;
-    _chunks[packed] = result;
-    _setFlatChunk(cx, cy, cz, result);
+    _chunks.setAt(cx, cy, cz, result);
     _buildCount++;
     return result;
   }
