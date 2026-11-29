@@ -7,10 +7,12 @@ import 'rounded_box_template.dart';
 
 enum _AnalyticalKind { box, roundedBox, boxes }
 
-/// Precomputed unique facet normals & offsets of `roundedBoxTemplate`.
-final Float64List _roundedFacetData = _buildRoundedFacetData();
+/// Precomputed unique edge/corner bevel facet normals & radius offsets of
+/// `roundedBoxTemplate` (excludes the 6 axis-aligned faces already clipped by
+/// the AABB slab test).
+final Float64List _roundedBevelFacets = _buildRoundedBevelFacets();
 
-Float64List _buildRoundedFacetData() {
+Float64List _buildRoundedBevelFacets() {
   final vertices = roundedBoxTemplate.vertices;
   final indices = roundedBoxTemplate.indices;
   final normals = <vm.Vector3>[];
@@ -27,6 +29,9 @@ Float64List _buildRoundedFacetData() {
     final c = (read(cIndex) + read(cIndex + 3)) * 0.25;
     final normal = (b - a).cross(c - a)..normalize();
     if (normal.dot(outward) < 0) normal.negate();
+    if (normal.x.abs() > 1.0 - 1e-6 || normal.y.abs() > 1.0 - 1e-6 || normal.z.abs() > 1.0 - 1e-6) {
+      continue;
+    }
     final aDot = normal.dot(anchor);
     final rDot = normal.dot(outward);
     var duplicate = false;
@@ -186,9 +191,13 @@ final class VoxelAnalyticalShape {
   /// Corner radius used when constructed via [VoxelAnalyticalShape.roundedBox].
   double get radius => _radius;
 
+  /// True when this shape is a single axis-aligned box matching [bounds] exactly.
+  bool get isBox => _kind == _AnalyticalKind.box;
+
   /// Raw `[minX, minY, minZ, maxX, maxY, maxZ, ...]` parts if compound.
   Float64List? get compoundPartCoords => _boxes;
 
+  @pragma('vm:prefer-inline')
   static (double, double)? _slabInterval(
     double minX,
     double minY,
@@ -199,41 +208,38 @@ final class VoxelAnalyticalShape {
     double ox,
     double oy,
     double oz,
-    double dx,
-    double dy,
-    double dz,
+    double invDx,
+    double invDy,
+    double invDz,
   ) {
     var near = double.negativeInfinity;
     var far = double.infinity;
 
-    if (dx.abs() < 1e-12) {
+    if (invDx.isNaN) {
       if (ox < minX || ox > maxX) return null;
     } else {
-      final inv = 1.0 / dx;
-      final t1 = (minX - ox) * inv;
-      final t2 = (maxX - ox) * inv;
+      final t1 = (minX - ox) * invDx;
+      final t2 = (maxX - ox) * invDx;
       near = math.max(near, math.min(t1, t2));
       far = math.min(far, math.max(t1, t2));
       if (near > far) return null;
     }
 
-    if (dy.abs() < 1e-12) {
+    if (invDy.isNaN) {
       if (oy < minY || oy > maxY) return null;
     } else {
-      final inv = 1.0 / dy;
-      final t1 = (minY - oy) * inv;
-      final t2 = (maxY - oy) * inv;
+      final t1 = (minY - oy) * invDy;
+      final t2 = (maxY - oy) * invDy;
       near = math.max(near, math.min(t1, t2));
       far = math.min(far, math.max(t1, t2));
       if (near > far) return null;
     }
 
-    if (dz.abs() < 1e-12) {
+    if (invDz.isNaN) {
       if (oz < minZ || oz > maxZ) return null;
     } else {
-      final inv = 1.0 / dz;
-      final t1 = (minZ - oz) * inv;
-      final t2 = (maxZ - oz) * inv;
+      final t1 = (minZ - oz) * invDz;
+      final t2 = (maxZ - oz) * invDz;
       near = math.max(near, math.min(t1, t2));
       far = math.min(far, math.max(t1, t2));
       if (near > far) return null;
@@ -248,13 +254,41 @@ final class VoxelAnalyticalShape {
   /// rays starting strictly inside hit exit (`t > 0`) on the outer skin of the
   /// contiguous solid.
   double? rayEntry(vm.Vector3 origin, vm.Vector3 direction, {double maxDistance = double.infinity}) {
-    if (maxDistance.isNaN || maxDistance < 0) return null;
-    final ox = origin.x, oy = origin.y, oz = origin.z;
     final dx = direction.x, dy = direction.y, dz = direction.z;
+    return rayEntryWithInvDir(
+      origin.x,
+      origin.y,
+      origin.z,
+      dx,
+      dy,
+      dz,
+      dx.abs() < 1e-12 ? double.nan : 1.0 / dx,
+      dy.abs() < 1e-12 ? double.nan : 1.0 / dy,
+      dz.abs() < 1e-12 ? double.nan : 1.0 / dz,
+      maxDistance: maxDistance,
+    );
+  }
+
+  /// Allocation-free [rayEntry] accepting precomputed reciprocal direction
+  /// components (`double.nan` when `|d| < 1e-12`), used by BVH traversal to
+  /// avoid redundant divisions per leaf.
+  double? rayEntryWithInvDir(
+    double ox,
+    double oy,
+    double oz,
+    double dx,
+    double dy,
+    double dz,
+    double invDx,
+    double invDy,
+    double invDz, {
+    double maxDistance = double.infinity,
+  }) {
+    if (maxDistance.isNaN || maxDistance < 0) return null;
 
     switch (_kind) {
       case _AnalyticalKind.box:
-        final hit = _slabInterval(_minX, _minY, _minZ, _maxX, _maxY, _maxZ, ox, oy, oz, dx, dy, dz);
+        final hit = _slabInterval(_minX, _minY, _minZ, _maxX, _maxY, _maxZ, ox, oy, oz, invDx, invDy, invDz);
         if (hit == null) return null;
         final (near, far) = hit;
         if (far < 0) return null;
@@ -264,8 +298,8 @@ final class VoxelAnalyticalShape {
       case _AnalyticalKind.roundedBox:
         // Fast 3-slab AABB reject skips ~60%+ of miss rays and gives exact hit
         // immediately whenever the ray hits the unchamfered flat face interior.
-        final broad = _slabInterval(_minX, _minY, _minZ, _maxX, _maxY, _maxZ, ox, oy, oz, dx, dy, dz);
-        if (broad == null || broad.$2 < 0) return null;
+        final broad = _slabInterval(_minX, _minY, _minZ, _maxX, _maxY, _maxZ, ox, oy, oz, invDx, invDy, invDz);
+        if (broad == null || broad.$2 < 0 || broad.$1 > maxDistance) return null;
         final cx = (_minX + _maxX) * 0.5;
         final cy = (_minY + _maxY) * 0.5;
         final cz = (_minZ + _maxZ) * 0.5;
@@ -285,8 +319,8 @@ final class VoxelAnalyticalShape {
           if (hz.abs() < coreZ - 1e-7) flatAxes++;
           if (flatAxes >= 2) return near <= maxDistance ? near : null;
         }
-        // Clip against remaining chamfer planes (indices 6..25 are edge/corner bevels).
-        final facets = _roundedFacetData;
+        // Clip against edge/corner bevel planes (6 axis faces already clipped above).
+        final facets = _roundedBevelFacets;
         for (var i = 0; i < facets.length; i += 4) {
           final nx = facets[i], ny = facets[i + 1], nz = facets[i + 2];
           final denom = nx * dx + ny * dy + nz * dz;
@@ -310,8 +344,8 @@ final class VoxelAnalyticalShape {
 
       case _AnalyticalKind.boxes:
         // Fast AABB broad reject before testing part intervals.
-        final broad = _slabInterval(_minX, _minY, _minZ, _maxX, _maxY, _maxZ, ox, oy, oz, dx, dy, dz);
-        if (broad == null || broad.$2 < 0) return null;
+        final broad = _slabInterval(_minX, _minY, _minZ, _maxX, _maxY, _maxZ, ox, oy, oz, invDx, invDy, invDz);
+        if (broad == null || broad.$2 < 0 || broad.$1 > maxDistance) return null;
         final boxes = _boxes!;
         final partCount = boxes.length ~/ 6;
         final scratch = _scratchIntervals!;
@@ -331,9 +365,9 @@ final class VoxelAnalyticalShape {
             ox,
             oy,
             oz,
-            dx,
-            dy,
-            dz,
+            invDx,
+            invDy,
+            invDz,
           );
           if (hit == null) continue;
           final (near, far) = hit;

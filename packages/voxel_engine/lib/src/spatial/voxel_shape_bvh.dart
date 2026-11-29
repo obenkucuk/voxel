@@ -158,6 +158,7 @@ final class VoxelShapeBvh {
     }
   }
 
+  @pragma('vm:prefer-inline')
   bool _hitsNode(int node, double ox, double oy, double oz, double invDx, double invDy, double invDz) {
     final b = node * 6;
     var near = 0.0, far = 1.0 - 1e-6;
@@ -199,9 +200,9 @@ final class VoxelShapeBvh {
     if (_nodeCount == 0) return false;
     final ox = origin.x, oy = origin.y, oz = origin.z;
     final dx = direction.x, dy = direction.y, dz = direction.z;
-    final invDx = dx.abs() < 1e-10 ? double.nan : 1.0 / dx;
-    final invDy = dy.abs() < 1e-10 ? double.nan : 1.0 / dy;
-    final invDz = dz.abs() < 1e-10 ? double.nan : 1.0 / dz;
+    final invDx = dx.abs() < 1e-12 ? double.nan : 1.0 / dx;
+    final invDy = dy.abs() < 1e-12 ? double.nan : 1.0 / dy;
+    final invDz = dz.abs() < 1e-12 ? double.nan : 1.0 / dz;
     if (!_hitsNode(0, ox, oy, oz, invDx, invDy, invDz)) return false;
 
     final hasShapes = _shapes.isNotEmpty;
@@ -215,7 +216,10 @@ final class VoxelShapeBvh {
       if (l < 0) {
         final itemIndex = -1 - l;
         if (!hasShapes) return true;
-        final t = _shapes[itemIndex].rayEntry(origin, direction, maxDistance: 1.0);
+        final shape = _shapes[itemIndex];
+        // Leaf AABB was already proved intersecting [0, 1 - 1e-6] by _hitsNode.
+        if (shape.isBox) return true;
+        final t = shape.rayEntryWithInvDir(ox, oy, oz, dx, dy, dz, invDx, invDy, invDz, maxDistance: 1.0);
         if (t != null && t < 1.0 - 1e-6) return true;
         continue;
       }
