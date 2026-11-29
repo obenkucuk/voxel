@@ -14,7 +14,8 @@ dependencies:
   flutter_scene: 0.24.6
   listen: ^1.0.1
   vector_math: ^2.1.4
-  voxel_engine: ^0.1.0
+  voxel_engine:
+    path: ../voxel_engine
 
 dev_dependencies:
   flutter_test:
