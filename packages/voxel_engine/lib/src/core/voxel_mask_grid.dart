@@ -55,17 +55,7 @@ final class VoxelMaskGrid {
         flatChunks[(c.cy * chunksZ + c.cz) * chunksX + c.cx] = c;
       }
     }
-    return VoxelMaskGrid._(
-      width,
-      height,
-      depth,
-      count,
-      chunksX,
-      chunksY,
-      chunksZ,
-      chunks,
-      flatChunks,
-    );
+    return VoxelMaskGrid._(width, height, depth, count, chunksX, chunksY, chunksZ, chunks, flatChunks);
   }
 
   VoxelMaskGrid._(
@@ -130,9 +120,7 @@ final class VoxelMaskGrid {
     }
     final cx = x >> 4, cy = y >> 4, cz = z >> 4;
     final flat = _flatChunks;
-    final chunk = flat != null
-        ? flat[(cy * _chunksZ + cz) * _chunksX + cx]
-        : _chunks[packChunkKey(cx, cy, cz)];
+    final chunk = flat != null ? flat[(cy * _chunksZ + cz) * _chunksX + cx] : _chunks[packChunkKey(cx, cy, cz)];
     return chunk != null && chunk.containsLocal(x & 15, y & 15, z & 15);
   }
 
@@ -246,23 +234,17 @@ final class VoxelMaskGrid {
       final cellZ = dz < 0 ? lowZ : highZ;
 
       var stepShift = 0; // 0 => 1-cell step, 2 => 4x4x4 brick skip, 4 => 16^3 chunk skip
-      final sameChunk = (lowX >> 4) == (highX >> 4) &&
-          (lowY >> 4) == (highY >> 4) &&
-          (lowZ >> 4) == (highZ >> 4);
+      final sameChunk = (lowX >> 4) == (highX >> 4) && (lowY >> 4) == (highY >> 4) && (lowZ >> 4) == (highZ >> 4);
       if (sameChunk) {
         final cx = lowX >> 4, cy = lowY >> 4, cz = lowZ >> 4;
-        final chunk = flat != null
-            ? flat[(cy * chunksZ + cz) * chunksX + cx]
-            : chunks[packChunkKey(cx, cy, cz)];
+        final chunk = flat != null ? flat[(cy * chunksZ + cz) * chunksX + cx] : chunks[packChunkKey(cx, cy, cz)];
         if (chunk == null) {
           if (t >= far) return null;
           final parallelBoundary =
               (!activeX && lowX != highX) || (!activeY && lowY != highY) || (!activeZ && lowZ != highZ);
           if (!parallelBoundary) stepShift = 4;
         } else {
-          final sameBrick = (lowX >> 2) == (highX >> 2) &&
-              (lowY >> 2) == (highY >> 2) &&
-              (lowZ >> 2) == (highZ >> 2);
+          final sameBrick = (lowX >> 2) == (highX >> 2) && (lowY >> 2) == (highY >> 2) && (lowZ >> 2) == (highZ >> 2);
           if (sameBrick && !chunk.hasSubchunk((lowX & 15) >> 2, (lowY & 15) >> 2, (lowZ & 15) >> 2)) {
             if (t >= far) return null;
             final parallelBoundary =
@@ -337,8 +319,7 @@ final class VoxelMaskChunk {
   }
 
   /// Whether the `4×4×4` subchunk `(sx, sy, sz)` (`0..3`) has any occupied bit.
-  bool hasSubchunk(int sx, int sy, int sz) =>
-      (subMask[sy >> 1] & (1 << (((sy & 1) << 4) | (sz << 2) | sx))) != 0;
+  bool hasSubchunk(int sx, int sy, int sz) => (subMask[sy >> 1] & (1 << (((sy & 1) << 4) | (sz << 2) | sx))) != 0;
 
   /// Invokes [action] with global `(x, y, z)` for every set bit in this chunk.
   void forEachGlobalCell(void Function(int x, int y, int z) action) {

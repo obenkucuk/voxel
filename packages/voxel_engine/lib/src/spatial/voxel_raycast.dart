@@ -174,9 +174,15 @@ VoxelHit? raycastVoxels(
     if (skipChunk) {
       // Only crossings strictly before this chunk edge can be skipped. Equal
       // crossings remain pending and are visited one axis at a time.
-      final countX = normalAxis == 0 ? (dx > 0 ? (cx + 1) * 16 - x - 1 : x - cx * 16) : _stepsBefore(next, nextX, deltaX);
-      final countY = normalAxis == 1 ? (dy > 0 ? (cy + 1) * 16 - y - 1 : y - cy * 16) : _stepsBefore(next, nextY, deltaY);
-      final countZ = normalAxis == 2 ? (dz > 0 ? (cz + 1) * 16 - z - 1 : z - cz * 16) : _stepsBefore(next, nextZ, deltaZ);
+      final countX = normalAxis == 0
+          ? (dx > 0 ? (cx + 1) * 16 - x - 1 : x - cx * 16)
+          : _stepsBefore(next, nextX, deltaX);
+      final countY = normalAxis == 1
+          ? (dy > 0 ? (cy + 1) * 16 - y - 1 : y - cy * 16)
+          : _stepsBefore(next, nextY, deltaY);
+      final countZ = normalAxis == 2
+          ? (dz > 0 ? (cz + 1) * 16 - z - 1 : z - cz * 16)
+          : _stepsBefore(next, nextZ, deltaZ);
       x += dx > 0 ? countX : -countX;
       y += dy > 0 ? countY : -countY;
       z += dz > 0 ? countZ : -countZ;
@@ -210,7 +216,8 @@ VoxelHit? raycastVoxels(
   return null;
 }
 
-int _stepsBefore(double deadline, double next, double delta) => next < deadline ? ((deadline - next) / delta).ceil() : 0;
+int _stepsBefore(double deadline, double next, double delta) =>
+    next < deadline ? ((deadline - next) / delta).ceil() : 0;
 
 /// Zero-allocation batch raycaster for parallel orthographic visibility grids.
 /// Precomputes direction reciprocals and step constants once for all rays while

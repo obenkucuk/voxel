@@ -5,7 +5,12 @@ import 'package:vector_math/vector_math.dart' as vm;
 import 'package:voxel_engine/shape.dart';
 import 'package:voxel_engine/spatial.dart';
 
-double? _triangleRayEntry(List<double> triangles, vm.Vector3 origin, vm.Vector3 direction, {double maxDist = double.infinity}) {
+double? _triangleRayEntry(
+  List<double> triangles,
+  vm.Vector3 origin,
+  vm.Vector3 direction, {
+  double maxDist = double.infinity,
+}) {
   double? nearest;
   final dx = direction.x, dy = direction.y, dz = direction.z;
   for (var i = 0; i < triangles.length; i += 9) {
@@ -69,11 +74,7 @@ void main() {
           random.nextDouble() * 8 - 2,
           random.nextDouble() * 8 - 2,
         );
-        final dir = vm.Vector3(
-          random.nextDouble() * 2 - 1,
-          random.nextDouble() * 2 - 1,
-          random.nextDouble() * 2 - 1,
-        );
+        final dir = vm.Vector3(random.nextDouble() * 2 - 1, random.nextDouble() * 2 - 1, random.nextDouble() * 2 - 1);
         if (dir.length2 < 1e-6) continue;
         final expected = _triangleRayEntry(tris, origin, dir);
         final actual = analytical.rayEntry(origin, dir);

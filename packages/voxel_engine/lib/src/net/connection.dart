@@ -11,8 +11,7 @@ typedef NetMessage = Map<String, Object?>;
 /// ([NetConnection.sendEncoded]), which only read it.
 extension type const EncodedMessage._(Uint8List bytes) {
   /// Encodes [message].
-  EncodedMessage(NetMessage message)
-    : this._(utf8.encode('${jsonEncode(message)}\n'));
+  EncodedMessage(NetMessage message) : this._(utf8.encode('${jsonEncode(message)}\n'));
 }
 
 /// One end of a TCP connection carrying [NetMessage]s, one JSON object a
@@ -46,10 +45,7 @@ class NetConnection {
         );
     // A write to a peer that is gone fails here, after [sendEncoded] has
     // returned: that is the peer hanging up, as the read side's end is.
-    _flushed = socket.done.then<void>(
-      (_) => _close(),
-      onError: (Object error) => _close(),
-    );
+    _flushed = socket.done.then<void>((_) => _close(), onError: (Object error) => _close());
   }
 
   /// The socket.

@@ -36,10 +36,7 @@ void main() {
       g: 0.7,
       b: 0.1,
       emission: 8,
-      customRenderShape: const VoxelRenderShape.custom([
-        SubBox16(0, 0, 6, 4, 16, 10),
-        SubBox16(12, 0, 6, 16, 16, 10),
-      ]),
+      customRenderShape: const VoxelRenderShape.custom([SubBox16(0, 0, 6, 4, 16, 10), SubBox16(12, 0, 6, 16, 16, 10)]),
     ),
   ]);
 

@@ -176,7 +176,10 @@ VoxScene readVoxScene(Uint8List bytes) {
           final nodeId = readNodeId(c);
           final attrs = c.dictionary();
           final count = c.u32();
-          nodes[nodeId] = _VoxNode(hidden: attrs['_hidden'] == '1', children: [for (var i = 0; i < count; i++) c.i32()]);
+          nodes[nodeId] = _VoxNode(
+            hidden: attrs['_hidden'] == '1',
+            children: [for (var i = 0; i < count; i++) c.i32()],
+          );
         case 'nSHP':
           final nodeId = readNodeId(c);
           final attrs = c.dictionary();
@@ -309,8 +312,14 @@ VoxelModel readVox(Uint8List bytes, {void Function(List<ChunkKey>)? onChunkInser
 }
 
 class _VoxNode {
-  _VoxNode({this.children = const [], this.model, this.name, this.hidden = false, this.layer = -1, VoxTransform? transform})
-    : transform = transform ?? VoxTransform.identity();
+  _VoxNode({
+    this.children = const [],
+    this.model,
+    this.name,
+    this.hidden = false,
+    this.layer = -1,
+    VoxTransform? transform,
+  }) : transform = transform ?? VoxTransform.identity();
   final List<int> children;
   final int? model;
   final String? name;

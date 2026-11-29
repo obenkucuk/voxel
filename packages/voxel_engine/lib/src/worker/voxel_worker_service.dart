@@ -34,7 +34,9 @@ class VoxelWorkerService implements WorkerService {
     VoxelWorkerCommand.decode: (request) {
       final bytes = unpackBytes(request.args[0] as Object);
       final hash = request.args[1] as String?;
-      return packModel(hash == null ? readVox(bytes) : VoxelCompiledCodec.decodeGzip(bytes, expectedSourceSha256: hash));
+      return packModel(
+        hash == null ? readVox(bytes) : VoxelCompiledCodec.decodeGzip(bytes, expectedSourceSha256: hash),
+      );
     },
     VoxelWorkerCommand.decodeCompiled: (request) {
       final bytes = unpackBytes(request.args[0] as Object);
@@ -53,7 +55,7 @@ class VoxelWorkerService implements WorkerService {
     VoxelWorkerCommand.visibilityScan: (request) => _visibilityScan(request.args),
   });
 
-  _ScanModelState _applyScanModelDelta(List payload, _ScanModelState? current) {
+  _ScanModelState _applyScanModelDelta(List<Object?> payload, _ScanModelState? current) {
     final fullReset = payload[0] as bool;
     final width = _integer(payload[1]);
     final height = _integer(payload[2]);
@@ -61,7 +63,8 @@ class VoxelWorkerService implements WorkerService {
     final removed = payload[4] as List;
     final updates = payload[5] as List;
 
-    final state = (!fullReset && current != null && current.width == width && current.height == height && current.depth == depth)
+    final state =
+        (!fullReset && current != null && current.width == width && current.height == height && current.depth == depth)
         ? current
         : _ScanModelState(width: width, height: height, depth: depth);
 
@@ -81,7 +84,7 @@ class VoxelWorkerService implements WorkerService {
     return state;
   }
 
-  List<Object> _visibilityScan(List args) {
+  List<Object> _visibilityScan(List<Object?> args) {
     final model = _scanModel = _applyScanModelDelta(args[0] as List, _scanModel);
     final overlayPayload = args[1] as List?;
     if (overlayPayload == null) {
@@ -172,11 +175,7 @@ class VoxelWorkerService implements WorkerService {
       final rowOy = oy + uy * row;
       final rowOz = oz + uz * row;
       for (var column = 0; column < resolution; column++, ray++) {
-        final index = raycaster.traceIndex(
-          rowOx + sx * column,
-          rowOy + sy * column,
-          rowOz + sz * column,
-        );
+        final index = raycaster.traceIndex(rowOx + sx * column, rowOy + sy * column, rowOz + sz * column);
         if (index >= 0) {
           rayHits[ray] = index + 1;
           if (seen != null) {
@@ -201,7 +200,7 @@ class VoxelWorkerService implements WorkerService {
     ];
   }
 
-  List<Object> _mesh(List args) {
+  List<Object> _mesh(List<Object?> args) {
     final session = _sessions.putIfAbsent(_integer(args[0]), _MeshSession.new);
     final watch = Stopwatch()..start();
     for (final key in args[10] as List) {
@@ -269,12 +268,7 @@ final class _MeshSession {
 
 final class _ScanModelState implements VoxelGridReader {
   _ScanModelState({required this.width, required this.height, required this.depth})
-    : _chunks = BoundedChunkTable<VoxelChunkSnapshot>(
-        width: width,
-        height: height,
-        depth: depth,
-        maxFlatChunks: 65536,
-      );
+    : _chunks = BoundedChunkTable<VoxelChunkSnapshot>(width: width, height: height, depth: depth, maxFlatChunks: 65536);
 
   @override
   int get minX => 0;

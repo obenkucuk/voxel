@@ -32,9 +32,7 @@ void main() {
       width: 4,
       height: 2,
       depth: 2,
-      cells: [
-        for (var x = 0; x < 4; x++) (x: x, y: 0, z: 0, value: 42),
-      ],
+      cells: [for (var x = 0; x < 4; x++) (x: x, y: 0, z: 0, value: 42)],
     );
 
     // Stamp at x = -2 (crosses chunk -1 [x=-2,-1] and chunk 0 [x=0,1]).

@@ -28,18 +28,7 @@ VoxelHit? raycastVoxelShape(
     final hinted = _raycastRoundedHint(model, shape, occluderHint, ox, oy, oz, dx, dy, dz, maxDistance);
     if (hinted != null) return hinted;
   }
-  return _raycastShape(
-    model,
-    shape,
-    ox,
-    oy,
-    oz,
-    dx,
-    dy,
-    dz,
-    maxDistance,
-    index,
-  );
+  return _raycastShape(model, shape, ox, oy, oz, dx, dy, dz, maxDistance, index);
 }
 
 const _spanProbe = 1e-9;

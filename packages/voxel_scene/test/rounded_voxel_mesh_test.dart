@@ -8,16 +8,15 @@ import 'package:voxel_engine/worker.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 
-VoxelMeshJob roundedJob(VoxelModel model, {int step = 1}) =>
-    VoxelMeshJob(
-      region: (x: 0, y: 0, z: 0),
-      chunks: model.regionChunks((x: 0, y: 0, z: 0), voxelRegionSize),
-      width: model.width,
-      height: model.height,
-      depth: model.depth,
-      rounded: true,
-      step: step,
-    );
+VoxelMeshJob roundedJob(VoxelModel model, {int step = 1}) => VoxelMeshJob(
+  region: (x: 0, y: 0, z: 0),
+  chunks: model.regionChunks((x: 0, y: 0, z: 0), voxelRegionSize),
+  width: model.width,
+  height: model.height,
+  depth: model.depth,
+  rounded: true,
+  step: step,
+);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

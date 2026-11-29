@@ -2,11 +2,9 @@
 /// Rendering normalizes the cube to one unit (`pitch == 1`).
 /// Radius uses the same units as [cubeSize].
 class VoxelBlockShape {
-  const VoxelBlockShape({
-    this.cubeSize = 10,
-    this.cubeCornerRadius = 0,
-  }) : assert(cubeSize > 0 && cubeSize < double.infinity),
-       assert(cubeCornerRadius >= 0 && cubeCornerRadius <= cubeSize / 2);
+  const VoxelBlockShape({this.cubeSize = 10, this.cubeCornerRadius = 0})
+    : assert(cubeSize > 0 && cubeSize < double.infinity),
+      assert(cubeCornerRadius >= 0 && cubeCornerRadius <= cubeSize / 2);
 
   final double cubeSize;
   final double cubeCornerRadius;
@@ -24,9 +22,7 @@ class VoxelBlockShape {
 
   @override
   bool operator ==(Object other) =>
-      other is VoxelBlockShape &&
-      cubeSize == other.cubeSize &&
-      cubeCornerRadius == other.cubeCornerRadius;
+      other is VoxelBlockShape && cubeSize == other.cubeSize && cubeCornerRadius == other.cubeCornerRadius;
 
   @override
   int get hashCode => Object.hash(cubeSize, cubeCornerRadius);

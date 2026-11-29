@@ -73,11 +73,7 @@ void main() {
       anchorX: 1,
       anchorY: 0,
       anchorZ: 1,
-      cells: const [
-        (x: 0, y: 0, z: 0, value: 1),
-        (x: 2, y: 0, z: 2, value: 1),
-        (x: 1, y: 1, z: 1, value: 2),
-      ],
+      cells: const [(x: 0, y: 0, z: 0, value: 1), (x: 2, y: 0, z: 2, value: 1), (x: 1, y: 1, z: 1, value: 2)],
     );
     final spec = WorldGenSpec(
       biomes: const [
@@ -95,10 +91,7 @@ void main() {
       structures: [
         StructureSpec(
           'hut',
-          PrefabStructure(
-            prefab: hut,
-            paletteByName: const {1: 'stone', 2: 'leaves'},
-          ),
+          PrefabStructure(prefab: hut, paletteByName: const {1: 'stone', 2: 'leaves'}),
           chance: 1.0,
           regionChunks: 2,
         ),

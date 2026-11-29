@@ -10,6 +10,7 @@ import 'package:vector_math/vector_math.dart' as vm;
 import 'package:voxel_engine/core.dart';
 import 'package:voxel_engine/meshing.dart';
 import 'package:voxel_engine/worker.dart';
+
 import 'voxel_geometry.dart';
 
 part 'voxel_region_heap.dart';
@@ -76,7 +77,8 @@ final class VoxelRenderer {
   final PreprocessedMaterial material;
   final PreprocessedMaterial? referenceMaterial;
   bool _optimizedJoints = false;
-  PreprocessedMaterial get _activeMaterial => _optimizedJoints || referenceMaterial == null ? material : referenceMaterial!;
+  PreprocessedMaterial get _activeMaterial =>
+      _optimizedJoints || referenceMaterial == null ? material : referenceMaterial!;
   final Map<int, _Region> _regions = HashMap();
   final _queue = _RegionHeap();
   // Only unneeded resident meshes are in this LRU. Active receivers/casters
@@ -338,11 +340,7 @@ final class VoxelRenderer {
             // Keep discovery conservative: a new region may need a wider
             // coarse halo when the next visibility/LOD refresh runs.
             _dirty(_regions[packed] = _createRegion(key));
-          } else if (invalidation.affects(
-            key,
-            step: _invalidationStep(region),
-            rounded: shape.cornerRadius > 0,
-          )) {
+          } else if (invalidation.affects(key, step: _invalidationStep(region), rounded: shape.cornerRadius > 0)) {
             _dirty(region);
           }
         } else {
@@ -650,82 +648,82 @@ final class VoxelRenderer {
         region.inFlight = true;
         region.lastDispatchedMicros = nowMicros;
         final revision = region.revision, step = region.step;
-      region.inFlightStep = step;
-      final setupStart = preparationNowMicros();
-      final job = VoxelMeshJob(
-        region: region.key,
-        chunks: model.regionChunks(region.key, voxelRegionSize),
-        width: model.width,
-        height: model.height,
-        depth: model.depth,
-        step: step,
-        renderColors: renderColors,
-        rounded: shape.cornerRadius > 0,
-      );
-      _profileJobSetupMicros += preparationNowMicros() - setupStart;
-      _profileDispatches++;
-      final roundTripStart = preparationNowMicros();
-      unawaited(
-        worker
-            .mesh(job)
-            .then<void>(
-              (parts) {
-                _profileJobWallMicros += preparationNowMicros() - roundTripStart;
-                _inFlightJobs--;
-                if (_disposed || _failed) {
-                  region.inFlight = false;
-                  region.inFlightStep = 0;
-                  return;
-                }
-                if (!identical(_regions[region.packedKey], region) || region.revision != revision || !region.needed) {
-                  region.inFlight = false;
-                  region.inFlightStep = 0;
-                  _discardedJobs++;
-                  if (identical(_regions[region.packedKey], region) && region.needed) {
-                    _queue.put(region);
+        region.inFlightStep = step;
+        final setupStart = preparationNowMicros();
+        final job = VoxelMeshJob(
+          region: region.key,
+          chunks: model.regionChunks(region.key, voxelRegionSize),
+          width: model.width,
+          height: model.height,
+          depth: model.depth,
+          step: step,
+          renderColors: renderColors,
+          rounded: shape.cornerRadius > 0,
+        );
+        _profileJobSetupMicros += preparationNowMicros() - setupStart;
+        _profileDispatches++;
+        final roundTripStart = preparationNowMicros();
+        unawaited(
+          worker
+              .mesh(job)
+              .then<void>(
+                (parts) {
+                  _profileJobWallMicros += preparationNowMicros() - roundTripStart;
+                  _inFlightJobs--;
+                  if (_disposed || _failed) {
+                    region.inFlight = false;
+                    region.inFlightStep = 0;
+                    return;
                   }
+                  if (!identical(_regions[region.packedKey], region) || region.revision != revision || !region.needed) {
+                    region.inFlight = false;
+                    region.inFlightStep = 0;
+                    _discardedJobs++;
+                    if (identical(_regions[region.packedKey], region) && region.needed) {
+                      _queue.put(region);
+                    }
+                    _dispatchNext();
+                    onWorkAvailable();
+                    return;
+                  }
+                  final bytes = parts.fold<int>(0, (sum, part) => sum + part.gpuBytes);
+                  final upload = _Upload(region, revision, step, parts, bytes, preparationNowMicros());
+                  _pruneUploads();
+                  if (!_admitUpload(upload, includePending: true)) {
+                    region.inFlight = false;
+                    region.inFlightStep = 0;
+                    _queue.put(region);
+                    onWorkAvailable();
+                    return;
+                  }
+                  // One large region can proceed alone. Otherwise keep ready
+                  // records within the byte cap; never accumulate an unbounded tail.
+                  if (_uploads.isNotEmpty && _pendingUploadBytes + bytes > readyMeshBudgetBytes) {
+                    region.inFlight = false;
+                    region.inFlightStep = 0;
+                    _backpressureDrops++;
+                    _uploadBackpressured = true;
+                    _queue.put(region);
+                    onWorkAvailable();
+                    return;
+                  }
+                  _uploads.add(upload);
+                  _pendingUploadBytes += bytes;
+                  _peakPendingUploadBytes = math.max(_peakPendingUploadBytes, _pendingUploadBytes);
+                  _peakReadyMeshes = math.max(_peakReadyMeshes, _uploads.length);
                   _dispatchNext();
                   onWorkAvailable();
-                  return;
-                }
-                final bytes = parts.fold<int>(0, (sum, part) => sum + part.gpuBytes);
-                final upload = _Upload(region, revision, step, parts, bytes, preparationNowMicros());
-                _pruneUploads();
-                if (!_admitUpload(upload, includePending: true)) {
+                },
+                onError: (Object error, StackTrace stack) {
+                  _inFlightJobs--;
                   region.inFlight = false;
                   region.inFlightStep = 0;
-                  _queue.put(region);
-                  onWorkAvailable();
-                  return;
-                }
-                // One large region can proceed alone. Otherwise keep ready
-                // records within the byte cap; never accumulate an unbounded tail.
-                if (_uploads.isNotEmpty && _pendingUploadBytes + bytes > readyMeshBudgetBytes) {
-                  region.inFlight = false;
-                  region.inFlightStep = 0;
-                  _backpressureDrops++;
-                  _uploadBackpressured = true;
-                  _queue.put(region);
-                  onWorkAvailable();
-                  return;
-                }
-                _uploads.add(upload);
-                _pendingUploadBytes += bytes;
-                _peakPendingUploadBytes = math.max(_peakPendingUploadBytes, _pendingUploadBytes);
-                _peakReadyMeshes = math.max(_peakReadyMeshes, _uploads.length);
-                _dispatchNext();
-                onWorkAvailable();
-              },
-              onError: (Object error, StackTrace stack) {
-                _inFlightJobs--;
-                region.inFlight = false;
-                region.inFlightStep = 0;
-                if (_disposed) return;
-                _failed = true;
-                onError(error);
-              },
-            ),
-      );
+                  if (_disposed) return;
+                  _failed = true;
+                  onError(error);
+                },
+              ),
+        );
       }
     } finally {
       if (deferred != null) {

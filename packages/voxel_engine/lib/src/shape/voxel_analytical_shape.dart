@@ -440,15 +440,5 @@ final class VoxelAnalyticalShape {
   }
 
   @override
-  int get hashCode => Object.hash(
-    _kind,
-    _minX,
-    _minY,
-    _minZ,
-    _maxX,
-    _maxY,
-    _maxZ,
-    _radius,
-    _boxes?.length,
-  );
+  int get hashCode => Object.hash(_kind, _minX, _minY, _minZ, _maxX, _maxY, _maxZ, _radius, _boxes?.length);
 }

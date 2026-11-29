@@ -4,7 +4,16 @@ import 'package:test/test.dart';
 import 'package:voxel_engine/core.dart';
 import 'package:voxel_engine/meshing.dart';
 
-double? _bruteRaycast(VoxelMaskGrid grid, double ox, double oy, double oz, double dx, double dy, double dz, double limit) {
+double? _bruteRaycast(
+  VoxelMaskGrid grid,
+  double ox,
+  double oy,
+  double oz,
+  double dx,
+  double dy,
+  double dz,
+  double limit,
+) {
   double? nearest;
   grid.forEachCell((x, y, z) {
     final cMin = [x.toDouble(), y.toDouble(), z.toDouble()];
@@ -114,7 +123,11 @@ void main() {
           final v0 = coords[(axis + 2) % 3];
           for (var u = u0; u < u0 + du; u++) {
             for (var v = v0; v < v0 + dv; v++) {
-              expect(coveredFaces.add((axis, sign, plane, u, v)), isTrue, reason: 'Overlapping quad at region ${entry.region}');
+              expect(
+                coveredFaces.add((axis, sign, plane, u, v)),
+                isTrue,
+                reason: 'Overlapping quad at region ${entry.region}',
+              );
             }
           }
         }
@@ -171,22 +184,14 @@ void main() {
   });
 
   test('raycast does not skip occupied neighbor chunk when grazing an empty 16^3 chunk boundary', () {
-    final grid = VoxelMaskGrid(
-      width: 32,
-      height: 32,
-      depth: 32,
-      cells: const [(x: 16, y: 5, z: 2)],
-    );
+    final grid = VoxelMaskGrid(width: 32, height: 32, depth: 32, cells: const [(x: 16, y: 5, z: 2)]);
     final t = grid.raycast(16.0 - 5e-10, 0.5, 2.5, -1e-11, 1.0, 0.0);
     expect(t, closeTo(4.5, 1e-6));
   });
 
   test('large sparse grid (> 4096 chunks) exercises HashMap fallback for chunkAt, containsXYZ, and raycast', () {
     final random = math.Random(9137);
-    final cells = <VoxelCell>{
-      const (x: 16, y: 5, z: 2),
-      const (x: 319, y: 319, z: 319),
-    };
+    final cells = <VoxelCell>{const (x: 16, y: 5, z: 2), const (x: 319, y: 319, z: 319)};
     for (var i = 0; i < 60; i++) {
       cells.add((x: random.nextInt(320), y: random.nextInt(320), z: random.nextInt(320)));
     }
@@ -214,11 +219,7 @@ void main() {
       final List<double> d;
       if (ray < 80) {
         final target = cellList[ray % cellList.length];
-        o = [
-          random.nextDouble() * 324 - 2,
-          random.nextDouble() * 324 - 2,
-          random.nextDouble() * 324 - 2,
-        ];
+        o = [random.nextDouble() * 324 - 2, random.nextDouble() * 324 - 2, random.nextDouble() * 324 - 2];
         d = [target.x + 0.5 - o[0], target.y + 0.5 - o[1], target.z + 0.5 - o[2]];
       } else {
         o = [

@@ -98,9 +98,7 @@ class CaveCarver {
     final depth = surface - wy;
     final c = _sampleTrilinear(cave, wx, wy, wz, 1.5);
     if (c > caveThreshold && depth > minDepth) return true;
-    if (wy < cavernBelowY &&
-        depth > cavernMinDepth &&
-        _sampleTrilinear(cavern, wx, wy, wz, 2.0) > cavernThreshold) {
+    if (wy < cavernBelowY && depth > cavernMinDepth && _sampleTrilinear(cavern, wx, wy, wz, 2.0) > cavernThreshold) {
       return true;
     }
     return c > mouthThreshold && depth <= minDepth && surface > seaLevel + mouthAboveSea;
@@ -199,6 +197,8 @@ final class CaveChunkGrid {
         _interp(_cavernGrid, gx, gy, gz, lx, y, lz) > _carver.cavernThreshold) {
       return true;
     }
-    return c > _carver.mouthThreshold && depth <= _carver.minDepth && surface > _carver.seaLevel + _carver.mouthAboveSea;
+    return c > _carver.mouthThreshold &&
+        depth <= _carver.minDepth &&
+        surface > _carver.seaLevel + _carver.mouthAboveSea;
   }
 }

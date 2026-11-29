@@ -106,25 +106,14 @@ class PrefabStructure extends Structure {
   final int depth;
 
   @override
-  Set<String> get blockNames => {
-    ...paletteByName.values,
-    ?levelFoundation,
-  };
+  Set<String> get blockNames => {...paletteByName.values, ?levelFoundation};
 
   @override
   void build(StructureSite site) {
     if (levelFoundation case final foundation?) {
       final x0 = -prefab.anchorX;
       final z0 = -prefab.anchorZ;
-      site.level(
-        x0,
-        z0,
-        x0 + prefab.width - 1,
-        z0 + prefab.depth - 1,
-        foundation,
-        floor: -1,
-        clearTo: prefab.height,
-      );
+      site.level(x0, z0, x0 + prefab.width - 1, z0 + prefab.depth - 1, foundation, floor: -1, clearTo: prefab.height);
     }
     var maxKey = 0;
     for (final k in paletteByName.keys) {

@@ -28,10 +28,7 @@ final _maskScratch = _MaskScratch();
 
 /// Builds `12-byte` greedy face [VoxelMeshPart] batches per occupied `32³` region
 /// directly from [grid] using 32-bit binary column culling and CTZ greedy merging.
-List<({ChunkKey region, List<VoxelMeshPart> parts})> meshMaskRegions(
-  VoxelMaskGrid grid, {
-  int rgb = 0xFFFFFF,
-}) {
+List<({ChunkKey region, List<VoxelMeshPart> parts})> meshMaskRegions(VoxelMaskGrid grid, {int rgb = 0xFFFFFF}) {
   if (grid.isEmpty) return const [];
   final regions = <int, ChunkKey>{};
   for (final chunk in grid.chunks) {
@@ -203,9 +200,27 @@ List<VoxelMaskFace> greedyMaskFaces(VoxelMaskGrid grid) {
 
     // Neighbor bit lookups along each axis (16x16x16 per chunk).
     for (var axis = 0; axis < 3; axis++) {
-      final chunkBaseU = (axis == 0 ? cy : axis == 1 ? cz : cx) << 4;
-      final chunkBaseV = (axis == 0 ? cz : axis == 1 ? cx : cy) << 4;
-      final chunkBaseP = (axis == 0 ? cx : axis == 1 ? cy : cz) << 4;
+      final chunkBaseU =
+          (axis == 0
+              ? cy
+              : axis == 1
+              ? cz
+              : cx) <<
+          4;
+      final chunkBaseV =
+          (axis == 0
+              ? cz
+              : axis == 1
+              ? cx
+              : cy) <<
+          4;
+      final chunkBaseP =
+          (axis == 0
+              ? cx
+              : axis == 1
+              ? cy
+              : cz) <<
+          4;
 
       for (final sign in const [-1, 1]) {
         final neighborChunk = switch (axis) {

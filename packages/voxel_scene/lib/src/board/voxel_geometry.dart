@@ -8,6 +8,7 @@ import 'package:vector_math/vector_math.dart' as vm;
 
 import 'package:voxel_engine/core.dart';
 import 'package:voxel_engine/meshing.dart';
+
 import 'voxel_gpu_buffers.dart';
 
 /// Compact resident records expanded by a custom vertex stage. Standard PBR
@@ -101,11 +102,7 @@ class VoxelGeometry {
   static bool _isBox(VoxelMeshKind kind) => kind == VoxelMeshKind.roundedCubes;
 
   void selectVertexShader(Geometry geometry, {required bool optimized}) => geometry.setVertexShader(
-    _library[geometry is _VoxelBatch && _isBox(geometry.kind)
-        ? 'VoxelRounded'
-        : optimized
-        ? 'VoxelFacesCandidate'
-        : 'VoxelFaces']!,
+    _library[geometry is _VoxelBatch && _isBox(geometry.kind) ? 'VoxelRounded' : 'VoxelFaces']!,
   );
 
   void setCornerRadius(Geometry geometry, double radius) {
@@ -141,13 +138,7 @@ class VoxelGeometry {
     final uploaded = _recordStore.uploadPart(part);
     final batch = _VoxelBatch(part.count, part.kind, radius, uploaded.lease)
       ..setVertexLayout(rounded ? roundedVertexLayout : _faces, bindsModelTransform: false)
-      ..setVertexShader(
-        _library[rounded
-            ? 'VoxelRounded'
-            : optimized
-            ? 'VoxelFacesCandidate'
-            : 'VoxelFaces']!,
-      )
+      ..setVertexShader(_library[rounded ? 'VoxelRounded' : 'VoxelFaces']!)
       // ignore: invalid_use_of_internal_member
       ..setVertexStreams(uploaded.vertexStreams, uploaded.vertexCount)
       ..setIndices(uploaded.indices, gpu.IndexType.int16)
@@ -156,7 +147,7 @@ class VoxelGeometry {
   }
 }
 
-typedef _ShaderSlots = ({Object frameInfo, Object transform});
+typedef _ShaderSlots = ({scene_gpu.UniformSlot frameInfo, scene_gpu.UniformSlot transform});
 
 /// Like the engine's billboard geometry, the batch owns an instance stream
 /// and receives its model matrix as a uniform. This avoids a Matrix4 object
@@ -192,7 +183,7 @@ final class _VoxelBatch extends Geometry {
   // seam until it is exposed for third-party Geometry subclasses.
   @override
   void bind(
-    dynamic pass,
+    scene_gpu.RenderPass pass,
     TransientWriter transientsBuffer,
     vm.Matrix4 modelTransform,
     vm.Matrix4 cameraTransform,
@@ -220,5 +211,5 @@ final class _VoxelBatch extends Geometry {
   }
 
   @override
-  void draw(dynamic pass, {int instanceCount = 1}) => super.draw(pass, instanceCount: count);
+  void draw(scene_gpu.RenderPass pass, {int instanceCount = 1}) => super.draw(pass, instanceCount: count);
 }

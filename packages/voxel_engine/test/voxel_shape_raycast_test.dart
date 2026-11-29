@@ -75,7 +75,10 @@ void main() {
       z: 0,
     ));
     model.clear();
-    expect(raycastVoxelShape(model, shape, -1, .5, .5, 8, 0, 0, index: index, anyHit: true, occluderHint: hint), isNull);
+    expect(
+      raycastVoxelShape(model, shape, -1, .5, .5, 8, 0, 0, index: index, anyHit: true, occluderHint: hint),
+      isNull,
+    );
   });
 
   test('any-hit obstruction agrees with nearest hits across shape boundaries', () {
@@ -128,11 +131,7 @@ void main() {
           } else {
             hits++;
           }
-          expect(
-            obstruction != null,
-            nearest != null,
-            reason: 'radius=$radius ray=$i maxDistance=$limit',
-          );
+          expect(obstruction != null, nearest != null, reason: 'radius=$radius ray=$i maxDistance=$limit');
         }
       }
     }

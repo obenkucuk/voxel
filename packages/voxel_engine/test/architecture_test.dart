@@ -23,7 +23,11 @@ void main() {
   test('voxel_engine lib/ contains zero Flutter, dart:ui, or flutter_scene imports', () {
     final libDir = Directory('lib');
     expect(libDir.existsSync(), isTrue);
-    final dartFiles = libDir.listSync(recursive: true).whereType<File>().where((f) => f.path.endsWith('.dart')).toList();
+    final dartFiles = libDir
+        .listSync(recursive: true)
+        .whereType<File>()
+        .where((f) => f.path.endsWith('.dart'))
+        .toList();
     expect(dartFiles, isNotEmpty);
 
     for (final file in dartFiles) {
@@ -47,7 +51,8 @@ void main() {
     for (final subject in subjects) {
       final allowed = allowedSubjectDeps[subject]!;
       final subjectDir = Directory('lib/src/$subject');
-      for (final file in subjectDir.listSync(recursive: true).whereType<File>().where((f) => f.path.endsWith('.dart'))) {
+      for (final file
+          in subjectDir.listSync(recursive: true).whereType<File>().where((f) => f.path.endsWith('.dart'))) {
         final content = file.readAsStringSync();
         for (final match in importRe.allMatches(content)) {
           final uri = match.group(1)!;

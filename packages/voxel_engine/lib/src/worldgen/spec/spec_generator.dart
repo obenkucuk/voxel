@@ -204,11 +204,7 @@ class SpecGenerator implements ChunkGenerator {
               leaves: _id(t.leaves),
               vines: t.vines == null ? 0 : _id(t.vines!),
             );
-            return (
-              spec: t,
-              blocks: blocks,
-              palette: <int>[0, blocks.log, blocks.leaves, blocks.vines],
-            );
+            return (spec: t, blocks: blocks, palette: <int>[0, blocks.log, blocks.leaves, blocks.vines]);
           }(),
       ],
       plants: [for (final p in b.plants) (spec: p, block: _id(p.block))],
@@ -275,14 +271,7 @@ class SpecGenerator implements ChunkGenerator {
   }
 
   /// The surface height of open-sky column ([x], [z]) with no plaza.
-  int _groundHeightWith(
-    int x,
-    int z,
-    double xd,
-    double zd,
-    double Function() tempOf,
-    double Function() humOf,
-  ) {
+  int _groundHeightWith(int x, int z, double xd, double zd, double Function() tempOf, double Function() humOf) {
     final t = spec.terrain;
     final flat = t.flatHeight;
     if (flat != null) return flat;

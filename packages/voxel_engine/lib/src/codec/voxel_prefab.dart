@@ -97,13 +97,7 @@ final class VoxelPrefab {
   /// [originZ])` into [world].
   ///
   /// When [overwrite] is `false`, existing non-zero cells are preserved.
-  int stampIntoWorld(
-    VoxelWorldGrid world,
-    int originX,
-    int originY,
-    int originZ, {
-    bool overwrite = true,
-  }) {
+  int stampIntoWorld(VoxelWorldGrid world, int originX, int originY, int originZ, {bool overwrite = true}) {
     final baseX = originX - anchorX;
     final baseY = originY - anchorY;
     final baseZ = originZ - anchorZ;
@@ -190,12 +184,7 @@ final class VoxelPrefab {
     final values = <int>[];
     for (final cell in cells) {
       if (cell.value == 0) continue;
-      if (cell.x < 0 ||
-          cell.x >= width ||
-          cell.y < 0 ||
-          cell.y >= height ||
-          cell.z < 0 ||
-          cell.z >= depth) {
+      if (cell.x < 0 || cell.x >= width || cell.y < 0 || cell.y >= height || cell.z < 0 || cell.z >= depth) {
         throw RangeError('Prefab cell (${cell.x}, ${cell.y}, ${cell.z}) outside ($width, $height, $depth).');
       }
       xs.add(cell.x);

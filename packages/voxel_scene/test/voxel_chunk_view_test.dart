@@ -18,10 +18,7 @@ void main() {
     final chunkB = mesher.buildPacked(1, 0, [vol, ...ChunkMesher.noNeighbours]);
 
     // Check mergeQuads offset shift bit-exactness.
-    final merged = VoxelChunkView.mergeQuads([
-      ((x: 0, z: 0), chunkA.solidQuads),
-      ((x: 1, z: 0), chunkB.solidQuads),
-    ])!;
+    final merged = VoxelChunkView.mergeQuads([((x: 0, z: 0), chunkA.solidQuads), ((x: 1, z: 0), chunkB.solidQuads)])!;
     expect(merged.length, chunkA.solidQuads.length + chunkB.solidQuads.length);
     final secondStart = chunkA.solidQuads.length;
     final decodedSecond = TerrainQuadRecord.decode(
@@ -33,9 +30,7 @@ void main() {
 
     final defaultView = VoxelChunkView();
     expect(defaultView.regionChunks, 4);
-    final merged4 = VoxelChunkView.mergeQuads([
-      ((x: 3, z: 3), chunkA.solidQuads),
-    ])!;
+    final merged4 = VoxelChunkView.mergeQuads([((x: 3, z: 3), chunkA.solidQuads)])!;
     final decoded4 = TerrainQuadRecord.decode(merged4[0], merged4[1], merged4[2]);
     expect(decoded4.positions[0], closeTo(50.0, 1e-6)); // x = 2 + 48 = 50
     expect(decoded4.positions[2], closeTo(51.0, 1e-6)); // z = 3 + 48 = 51

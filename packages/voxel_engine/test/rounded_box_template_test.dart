@@ -36,7 +36,8 @@ void main() {
       for (var corner = 0; corner < template.indices.length; corner++) {
         final offset = template.indices[corner] * 6;
         for (var axis = 0; axis < 3; axis++) {
-          final position = template.vertices[offset + axis] * (.5 - radius) + template.vertices[offset + 3 + axis] * radius;
+          final position =
+              template.vertices[offset + axis] * (.5 - radius) + template.vertices[offset + 3 + axis] * radius;
           final original = reference[corner * 6 + axis] * (.5 - radius) + reference[corner * 6 + 3 + axis] * radius;
           expect(position, original);
           expect(position.abs(), lessThanOrEqualTo(.500001));

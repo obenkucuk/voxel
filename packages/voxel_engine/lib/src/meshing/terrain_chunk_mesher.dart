@@ -1273,7 +1273,29 @@ final class ChunkMesher {
 
           if (sh == _shapeTorch) {
             _lightUv(x, y, z);
-            _emitFlatSubBox(solid, x, y, z, 6, 0, 6, 10, 10, 10, br, bg, bb, 0.45, 0.32, 0.18, 0, 15, _lsi, _lbi, tint: false);
+            _emitFlatSubBox(
+              solid,
+              x,
+              y,
+              z,
+              6,
+              0,
+              6,
+              10,
+              10,
+              10,
+              br,
+              bg,
+              bb,
+              0.45,
+              0.32,
+              0.18,
+              0,
+              15,
+              _lsi,
+              _lbi,
+              tint: false,
+            );
             continue;
           }
 
@@ -1377,7 +1399,25 @@ final class ChunkMesher {
                 shy = 16;
                 shz = 16;
               }
-              _emitSubBox16(solid, x, y, z, id, cullSame, aos, slx, sly, slz, shx, shy, shz, br, bg, bb, skipMask: 1 << 1);
+              _emitSubBox16(
+                solid,
+                x,
+                y,
+                z,
+                id,
+                cullSame,
+                aos,
+                slx,
+                sly,
+                slz,
+                shx,
+                shy,
+                shz,
+                br,
+                bg,
+                bb,
+                skipMask: 1 << 1,
+              );
             }
             continue;
           }
@@ -1440,7 +1480,13 @@ final class ChunkMesher {
             }
             if (!glows) {
               _faces[f][at] =
-                  keyed | (_lsi << 8) | (_lbi << 12) | (aos[0] << 16) | (aos[1] << 18) | (aos[2] << 20) | (aos[3] << 22);
+                  keyed |
+                  (_lsi << 8) |
+                  (_lbi << 12) |
+                  (aos[0] << 16) |
+                  (aos[1] << 18) |
+                  (aos[2] << 20) |
+                  (aos[3] << 22);
               final w = f == 0 || f == 1 ? y : (f == 2 || f == 3 ? x : z);
               _sliceActive[f * _sizeY + w] = 1;
               continue;

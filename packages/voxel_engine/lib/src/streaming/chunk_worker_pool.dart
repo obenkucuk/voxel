@@ -121,7 +121,10 @@ class ChunkWorkerPool implements RevisionAwareChunkJobs {
     final worker = _byIndex.remove(message as int);
     if (worker == null) return;
     _workers.remove(worker);
-    for (final id in [for (final e in _owner.entries) if (e.value == worker) e.key]) {
+    for (final id in [
+      for (final e in _owner.entries)
+        if (e.value == worker) e.key,
+    ]) {
       _owner.remove(id);
       _waiting.remove(id)?.completeError(StateError('voxel-stream-worker exited while running job $id'));
     }
@@ -185,7 +188,11 @@ class ChunkWorkerPool implements RevisionAwareChunkJobs {
           }
         }
         _columnCacheMisses++;
-        ringPayload[i] = [key, rev, TransferableTypedData.fromList([vol])];
+        ringPayload[i] = [
+          key,
+          rev,
+          TransferableTypedData.fromList([vol]),
+        ];
       }
     }
 

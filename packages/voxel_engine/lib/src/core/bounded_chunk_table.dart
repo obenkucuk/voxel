@@ -9,12 +9,7 @@ import 'voxel_model.dart';
 /// mirrors so every bounded chunked volume shares one zero-allocation lookup
 /// and key-packing substrate.
 final class BoundedChunkTable<T extends Object> {
-  BoundedChunkTable({
-    required int width,
-    required int height,
-    required int depth,
-    this.maxFlatChunks = 4096,
-  }) {
+  BoundedChunkTable({required int width, required int height, required int depth, this.maxFlatChunks = 4096}) {
     _initFlat(width, height, depth);
   }
 
@@ -163,12 +158,7 @@ final class BoundedChunkTable<T extends Object> {
     }
   }
 
-  void replaceAll(
-    Iterable<MapEntry<int, T>> entries, {
-    required int width,
-    required int height,
-    required int depth,
-  }) {
+  void replaceAll(Iterable<MapEntry<int, T>> entries, {required int width, required int height, required int depth}) {
     _sparse
       ..clear()
       ..addEntries(entries);

@@ -94,16 +94,8 @@ final class TreePrefabCache {
       anchorX: -minDx,
       anchorY: 0,
       anchorZ: -minDz,
-      cells: [
-        for (final c in rawCells) (x: c.dx - minDx, y: c.dy, z: c.dz - minDz, value: c.role),
-      ],
+      cells: [for (final c in rawCells) (x: c.dx - minDx, y: c.dy, z: c.dz - minDz, value: c.role)],
     );
-    return TreePrefabArchetype(
-      prefab: prefab,
-      minDx: minDx,
-      maxDx: maxDx,
-      minDz: minDz,
-      maxDz: maxDz,
-    );
+    return TreePrefabArchetype(prefab: prefab, minDx: minDx, maxDx: maxDx, minDz: minDz, maxDz: maxDz);
   }
 }

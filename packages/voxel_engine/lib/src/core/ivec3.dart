@@ -43,12 +43,7 @@ final class IVec3 {
   ];
 
   /// Four horizontal face-adjacent unit offsets (+X, -X, +Z, -Z).
-  static const List<IVec3> fourHorizontal = [
-    IVec3(1, 0, 0),
-    IVec3(-1, 0, 0),
-    IVec3(0, 0, 1),
-    IVec3(0, 0, -1),
-  ];
+  static const List<IVec3> fourHorizontal = [IVec3(1, 0, 0), IVec3(-1, 0, 0), IVec3(0, 0, 1), IVec3(0, 0, -1)];
 
   final int x;
   final int y;

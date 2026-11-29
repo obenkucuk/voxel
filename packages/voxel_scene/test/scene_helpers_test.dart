@@ -8,10 +8,7 @@ import 'package:voxel_scene/voxel_scene.dart';
 
 void main() {
   test('MirroredCamera negates X in projection and SelectionOutline builds 12 edges', () {
-    final cam = MirroredCamera(
-      position: Vector3(0, 10, 10),
-      target: Vector3.zero(),
-    );
+    final cam = MirroredCamera(position: Vector3(0, 10, 10), target: Vector3.zero());
     final proj = cam.projection.getProjectionMatrix(16 / 9);
     final baseProj = PerspectiveProjection(
       fovRadiansY: cam.fovRadiansY,
@@ -31,10 +28,7 @@ void main() {
     expect(arrays.normals.length, 12 * 24 * 3);
     expect(arrays.indices.length, 12 * 36);
 
-    final prim = MirroredCamera.primitiveNode(
-      Mesh.primitives(primitives: const []),
-      castsShadows: false,
-    );
+    final prim = MirroredCamera.primitiveNode(Mesh.primitives(primitives: const []), castsShadows: false);
     expect(prim.shadowCastingMode, ShadowCastingMode.off);
   });
 

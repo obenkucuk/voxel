@@ -98,7 +98,12 @@ void main() {
             final lowZ = z ~/ size * size;
             final occupied = model.blocks.any(
               (b) =>
-                  b.x >= lowX && b.x < lowX + size && b.y >= lowY && b.y < lowY + size && b.z >= lowZ && b.z < lowZ + size,
+                  b.x >= lowX &&
+                  b.x < lowX + size &&
+                  b.y >= lowY &&
+                  b.y < lowY + size &&
+                  b.z >= lowZ &&
+                  b.z < lowZ + size,
             );
             if (!occupied) {
               expected = size;

@@ -137,7 +137,8 @@ class _Factory extends Fake implements VoxelGeometry {
   }
 }
 
-VoxelMeshPart part(VoxelMeshKind kind) => VoxelMeshPart(Float32List.fromList([0, 4161, 0xFF0000.toDouble()]), kind: kind);
+VoxelMeshPart part(VoxelMeshKind kind) =>
+    VoxelMeshPart(Float32List.fromList([0, 4161, 0xFF0000.toDouble()]), kind: kind);
 
 // Exercise memory policy without allocating large arrays or GPU buffers.
 class _SizedPart extends VoxelMeshPart {
@@ -473,7 +474,10 @@ void main() {
     await finish([part(VoxelMeshKind.roundedCubes)]);
     await finish([part(VoxelMeshKind.roundedCubes)]);
     renderer.setVisibilityEnabled(true);
-    final camera = PerspectiveCamera(position: vm.Vector3(10000, 10000, 10000), target: vm.Vector3(20000, 20000, 20000));
+    final camera = PerspectiveCamera(
+      position: vm.Vector3(10000, 10000, 10000),
+      target: vm.Vector3(20000, 20000, 20000),
+    );
     renderer.tick(camera, const Size(500, 500), .01, vm.Vector3(0, -1, 0));
     expect(renderer.measurementStats['readyMeshResults'], 0);
     expect(renderer.measurementStats['dirtyNeededRegions'], 0);
@@ -821,10 +825,7 @@ void main() {
     factory.createMicros = 0;
     renderer.setShape(const VoxelBlockShape(cubeCornerRadius: 1.8));
     tick();
-    await finish([
-      part(VoxelMeshKind.roundedCubes),
-      part(VoxelMeshKind.faces),
-    ]);
+    await finish([part(VoxelMeshKind.roundedCubes), part(VoxelMeshKind.faces)]);
     tick();
 
     final regionNode = renderer.root.children.single;

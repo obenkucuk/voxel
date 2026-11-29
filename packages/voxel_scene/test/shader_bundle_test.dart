@@ -20,7 +20,7 @@ void main() {
     expect(terrainFrag, contains('GetUV0().x > 0.5 ? 1.0 : VoxelTint()'));
     expect(terrainFrag, contains('TerrainLight(GetUV1())'));
 
-    final voxelVert = File('shaders/voxel_faces_candidate.vert').readAsStringSync();
-    expect(voxelVert, contains('uint strip_axis = (extents >> 9u) & 3u;'));
+    final voxelVert = File('shaders/voxel_faces.vert').readAsStringSync();
+    expect(voxelVert, contains('in vec3 face_record;'));
   });
 }

@@ -16,12 +16,7 @@ import 'voxel_worker_protocol.dart';
 /// Result of a background shooting-visibility scan along with the exact
 /// [VoxelModel.revision] and [VoxelModel.chunkCount] encoded when the worker
 /// started the scan.
-typedef VisibilityScanResult = ({
-  Uint32List rayHits,
-  Uint32List uniqueHits,
-  int modelRevision,
-  int chunkCount,
-});
+typedef VisibilityScanResult = ({Uint32List rayHits, Uint32List uniqueHits, int modelRevision, int chunkCount});
 
 /// Standalone loaders can own a short-lived pool; app loaders pass the ready
 /// service from Splash. No Flutter compute/native branching at call sites.
@@ -133,14 +128,7 @@ class VoxelWorkerPool {
               await worker.mesh(
                 -1,
                 VoxelWorkerInput(
-                  VoxelMeshJob(
-                    region: key,
-                    chunks: const {},
-                    width: 2,
-                    height: 2,
-                    depth: 2,
-                    rounded: rounded,
-                  ),
+                  VoxelMeshJob(region: key, chunks: const {}, width: 2, height: 2, depth: 2, rounded: rounded),
                   chunks,
                 ),
               );
@@ -222,10 +210,7 @@ class VoxelWorkerPool {
     return best;
   }
 
-  ({ValueTask<VoxelWorkerResult> task, Future<void> settled}) scheduleMeshTracked(
-    int session,
-    VoxelWorkerInput input,
-  ) {
+  ({ValueTask<VoxelWorkerResult> task, Future<void> settled}) scheduleMeshTracked(int session, VoxelWorkerInput input) {
     _checkReady();
     return _selectMeshShard(input.job.region).scheduleTracked((worker) {
       if (!_sessions.containsKey(session)) {
@@ -261,18 +246,16 @@ class VoxelWorkerPool {
     _checkReady();
     final payload = packBytes(bytes);
     return _selectLeastLoadedShard().executeTracked((worker) async {
-      final response =
-          await worker.send(
-            VoxelWorkerCommand.decodeCompiled,
-            args: [payload, sourceSha256],
-            inspectRequest: true,
-            inspectResponse: true,
-          )
-          as List;
+      final response = await worker.send(
+        VoxelWorkerCommand.decodeCompiled,
+        args: [payload, sourceSha256],
+        inspectRequest: true,
+        inspectResponse: true,
+      ) as List;
       final model = unpackModel(response[0] as Object);
       final digest = response[1] as String;
       final rawMeta = response[2];
-      final metadata = rawMeta == null ? null : unpackBytes(rawMeta);
+      final metadata = rawMeta == null ? null : unpackBytes(rawMeta as Object);
       return (model: model, sourceSha256: digest, metadata: metadata);
     });
   }
@@ -298,25 +281,27 @@ class VoxelWorkerPool {
     required double uz,
   }) {
     _checkReady();
-    return _selectScanShard().scheduleTracked(
-      (worker) => worker.scanVisibility(
-        model: model,
-        overlay: overlay,
-        resolution: resolution,
-        ox: ox,
-        oy: oy,
-        oz: oz,
-        dx: dx,
-        dy: dy,
-        dz: dz,
-        sx: sx,
-        sy: sy,
-        sz: sz,
-        ux: ux,
-        uy: uy,
-        uz: uz,
-      ),
-    ).task;
+    return _selectScanShard()
+        .scheduleTracked(
+          (worker) => worker.scanVisibility(
+            model: model,
+            overlay: overlay,
+            resolution: resolution,
+            ox: ox,
+            oy: oy,
+            oz: oz,
+            dx: dx,
+            dy: dy,
+            dz: dz,
+            sx: sx,
+            sy: sy,
+            sz: sz,
+            ux: ux,
+            uy: uy,
+            uz: uz,
+          ),
+        )
+        .task;
   }
 
   /// Offloads a full shooting-visibility raycast grid to a background Squadron worker
@@ -409,9 +394,7 @@ class VoxelWorkerPool {
 
 class _Pool extends WorkerPool<_Worker> {
   _Pool(super.factory)
-    : super(
-        concurrencySettings: const ConcurrencySettings(minWorkers: 1, maxWorkers: 1, maxParallel: 1),
-      );
+    : super(concurrencySettings: const ConcurrencySettings(minWorkers: 1, maxWorkers: 1, maxParallel: 1));
 
   int _active = 0;
   int get activeLoad => _active;
@@ -518,7 +501,7 @@ class _Worker extends Worker {
   final _scanOverlayMirror = _ScanModelMirror();
 
   @override
-  List? getStartArgs() => null;
+  List<Object?>? getStartArgs() => null;
 
   Future<VisibilityScanResult> scanVisibility({
     required VoxelModel model,
@@ -543,14 +526,12 @@ class _Worker extends Worker {
     final overlayPayload = overlay == null ? null : _scanOverlayMirror.encodeDelta(overlay);
     if (overlay == null) _scanOverlayMirror.reset();
     try {
-      final reply =
-          await send(
-                VoxelWorkerCommand.visibilityScan,
-                args: [modelPayload, overlayPayload, resolution, ox, oy, oz, dx, dy, dz, sx, sy, sz, ux, uy, uz],
-                inspectRequest: true,
-                inspectResponse: true,
-              )
-              as List;
+      final reply = await send(
+        VoxelWorkerCommand.visibilityScan,
+        args: [modelPayload, overlayPayload, resolution, ox, oy, oz, dx, dy, dz, sx, sy, sz, ux, uy, uz],
+        inspectRequest: true,
+        inspectResponse: true,
+      ) as List;
       final rayBytes = unpackBytes(reply[0] as Object);
       final uniqueBytes = unpackBytes(reply[1] as Object);
       Uint32List asUint32(Uint8List bytes) {
@@ -621,7 +602,10 @@ class _Worker extends Worker {
       final records = reply[0] as List;
       final parts = [
         for (var i = 0; i < records.length; i++)
-          VoxelMeshPart(Float32List.sublistView(unpackBytes(records[i] as Object)), kind: VoxelMeshKind.values[kinds[i]]),
+          VoxelMeshPart(
+            Float32List.sublistView(unpackBytes(records[i] as Object)),
+            kind: VoxelMeshKind.values[kinds[i]],
+          ),
       ];
       final replyMicros = (_replyMicros[session] ?? 0) + preparationNowMicros() - replyStart;
       if (_sources.containsKey(session)) {

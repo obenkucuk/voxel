@@ -124,16 +124,8 @@ final class TerrainChunkMesh implements ChunkMeshResult {
   int get faces => solidQuadCount + liquidQuadCount + cutoutQuadCount + glowQuadCount;
 
   /// Decodes all four 12-byte quad streams into unpacked float vertex arrays.
-  ChunkMeshResult toChunkMeshResult() => ChunkMeshResult(
-    solid,
-    liquid,
-    cutout,
-    glow,
-    sky: sky,
-    block: block,
-    aoVerts: aoVerts,
-    ms: ms,
-  );
+  ChunkMeshResult toChunkMeshResult() =>
+      ChunkMeshResult(solid, liquid, cutout, glow, sky: sky, block: block, aoVerts: aoVerts, ms: ms);
 }
 
 /// Decoded corner & attribute data for one 12-byte terrain quad record.
@@ -500,20 +492,7 @@ abstract final class TerrainQuadRecord {
       final az = cz - dz * sign;
       final bx = cx + dx * sign;
       final bz = cz + dz * sign;
-      final coords = [
-        ax,
-        y.toDouble(),
-        az,
-        ax,
-        y + height,
-        az,
-        bx,
-        y + height,
-        bz,
-        bx,
-        y.toDouble(),
-        bz,
-      ];
+      final coords = [ax, y.toDouble(), az, ax, y + height, az, bx, y + height, bz, bx, y.toDouble(), bz];
       positions.setAll(0, coords);
       for (var i = 0; i < 4; i++) {
         final isBottom = i == 0 || i == 3;

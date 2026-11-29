@@ -19,7 +19,11 @@ final class VoxelMeshInvalidation {
 
   static List<VoxelCell>? _preciseCells(VoxelModel model, VoxelChange change) {
     final cells = change.cells;
-    if (change.reset || change.resized || cells == null || cells.isEmpty || cells.length > VoxelChange.maxTrackedCells) {
+    if (change.reset ||
+        change.resized ||
+        cells == null ||
+        cells.isEmpty ||
+        cells.length > VoxelChange.maxTrackedCells) {
       return null;
     }
     final represented = <ChunkKey>{};

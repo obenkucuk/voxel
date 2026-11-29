@@ -16,15 +16,8 @@ VoxelMeshJob _interiorJob(
   int step = 1,
   int width = 96,
   bool rounded = false,
-}) => VoxelMeshJob(
-  region: _interior,
-  chunks: chunks,
-  width: width,
-  height: 96,
-  depth: 96,
-  step: step,
-  rounded: rounded,
-);
+}) =>
+    VoxelMeshJob(region: _interior, chunks: chunks, width: width, height: 96, depth: 96, step: step, rounded: rounded);
 
 void main() {
   test('occlusion requires the expected halo keys and board bounds', () {
@@ -126,9 +119,7 @@ void main() {
     // Fully occluded sharp region produces zero quads.
     final solid = _solidNeighborhood();
     expect(
-      meshVoxelRegion(
-        VoxelMeshJob(region: _interior, chunks: solid, width: 96, height: 96, depth: 96, rounded: false),
-      ),
+      meshVoxelRegion(VoxelMeshJob(region: _interior, chunks: solid, width: 96, height: 96, depth: 96, rounded: false)),
       isEmpty,
     );
   });

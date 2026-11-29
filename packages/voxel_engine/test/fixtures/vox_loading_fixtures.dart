@@ -30,12 +30,13 @@ List<int> _part(List<int> size, List<List<int>> cells) => [
     for (final c in cells) ...c,
   ]),
 ];
-List<int> _transform(int id, int child, Map<String, String> frame, {bool hidden = false, String? name}) => _chunk('nTRN', [
-  ..._words([id]),
-  ..._dict({if (hidden) '_hidden': '1', '_name': ?name}),
-  ..._words([child, -1, -1, 1]),
-  ..._dict(frame),
-]);
+List<int> _transform(int id, int child, Map<String, String> frame, {bool hidden = false, String? name}) =>
+    _chunk('nTRN', [
+      ..._words([id]),
+      ..._dict({if (hidden) '_hidden': '1', '_name': ?name}),
+      ..._words([child, -1, -1, 1]),
+      ..._dict(frame),
+    ]);
 List<int> _shape(int id, int model) => _chunk('nSHP', [
   ..._words([id]),
   ..._dict({}),

@@ -52,7 +52,6 @@ Future<void> main() async {
 
   buildBundle('assets/shaders/voxel.shaderbundle', {
     'VoxelFaces': {'type': 'vertex', 'file': 'shaders/voxel_faces.vert'},
-    'VoxelFacesCandidate': {'type': 'vertex', 'file': 'shaders/voxel_faces_candidate.vert'},
     'VoxelRounded': {'type': 'vertex', 'file': 'shaders/voxel_rounded.vert'},
   });
 }

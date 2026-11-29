@@ -19,11 +19,34 @@ VoxelBlockTable _testTable() {
       liquidKind: 0,
       liquidSource: true,
     ), // 3: water
-    const VoxelBlockDef(shape: VoxelShapeKind.cross, solid: false, opaque: false, r: 0.2, g: 0.8, b: 0.2), // 4: tallgrass
+    const VoxelBlockDef(
+      shape: VoxelShapeKind.cross,
+      solid: false,
+      opaque: false,
+      r: 0.2,
+      g: 0.8,
+      b: 0.2,
+    ), // 4: tallgrass
     const VoxelBlockDef(shape: VoxelShapeKind.flower, solid: false, opaque: false, r: 0.9, g: 0.2, b: 0.3), // 5: flower
-    const VoxelBlockDef(shape: VoxelShapeKind.torch, solid: false, opaque: false, r: 1.0, g: 0.8, b: 0.3, emission: 14), // 6: torch
+    const VoxelBlockDef(
+      shape: VoxelShapeKind.torch,
+      solid: false,
+      opaque: false,
+      r: 1.0,
+      g: 0.8,
+      b: 0.3,
+      emission: 14,
+    ), // 6: torch
     const VoxelBlockDef(shape: VoxelShapeKind.slab, solid: true, opaque: false, r: 0.6, g: 0.5, b: 0.4), // 7: slab
-    const VoxelBlockDef(shape: VoxelShapeKind.cube, solid: true, opaque: true, r: 1.0, g: 0.6, b: 0.1, emission: 12), // 8: lamp
+    const VoxelBlockDef(
+      shape: VoxelShapeKind.cube,
+      solid: true,
+      opaque: true,
+      r: 1.0,
+      g: 0.6,
+      b: 0.1,
+      emission: 12,
+    ), // 8: lamp
     VoxelBlockDef(
       shape: VoxelShapeKind.custom,
       solid: true,
@@ -31,9 +54,7 @@ VoxelBlockTable _testTable() {
       r: 0.8,
       g: 0.8,
       b: 0.2,
-      customRenderShape: const VoxelRenderShape.custom([
-        SubBox16(2, 0, 2, 14, 12, 14, colorOverride: 0xFFFF8800),
-      ]),
+      customRenderShape: const VoxelRenderShape.custom([SubBox16(2, 0, 2, 14, 12, 14, colorOverride: 0xFFFF8800)]),
     ), // 9: custom blocker
   ];
   return VoxelBlockTable(defs);

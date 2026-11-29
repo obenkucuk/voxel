@@ -72,9 +72,7 @@ void main() {
         final idx = i % shapes.length;
         final shape = shapes[idx];
         final c = shape.bounds.center;
-        final o = idx % 3 == 2
-            ? vm.Vector3(shape.bounds.min.x + 0.2, c.y, c.z)
-            : c;
+        final o = idx % 3 == 2 ? vm.Vector3(shape.bounds.min.x + 0.2, c.y, c.z) : c;
         final d = vm.Vector3(
           (random.nextDouble() * 2 - 1) * 4.0 + 3.0,
           (random.nextDouble() * 2 - 1) * 4.0,
@@ -83,16 +81,8 @@ void main() {
         rays.add((o, d, 'inside_origin'));
       } else {
         // General pseudo-random rays across the scene.
-        final o = vm.Vector3(
-          random.nextDouble() * 20 - 2,
-          random.nextDouble() * 16 - 2,
-          random.nextDouble() * 16 - 2,
-        );
-        final d = vm.Vector3(
-          random.nextDouble() * 20 - 10,
-          random.nextDouble() * 16 - 8,
-          random.nextDouble() * 16 - 8,
-        );
+        final o = vm.Vector3(random.nextDouble() * 20 - 2, random.nextDouble() * 16 - 2, random.nextDouble() * 16 - 2);
+        final d = vm.Vector3(random.nextDouble() * 20 - 10, random.nextDouble() * 16 - 8, random.nextDouble() * 16 - 8);
         rays.add((o, d, 'random'));
       }
     }

@@ -11,9 +11,7 @@ final class VoxelViewPreset {
     this.rotationPivotOffset,
     this.focusDepthOffset,
   }) : assert(verticalSpan > 0 && verticalSpan < double.infinity),
-       assert(
-         focusDepthOffset == null || (focusDepthOffset > -double.infinity && focusDepthOffset < double.infinity),
-       ),
+       assert(focusDepthOffset == null || (focusDepthOffset > -double.infinity && focusDepthOffset < double.infinity)),
        assert(azimuth > -double.infinity && azimuth < double.infinity),
        assert(elevation > -double.infinity && elevation < double.infinity);
 

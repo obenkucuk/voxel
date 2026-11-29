@@ -6,7 +6,7 @@ void main() {
   test('VoxelFrustum retains visible and shadow-casting regions while culling behind-camera boxes', () {
     final view = vm.makeViewMatrix(vm.Vector3(0, 10, -20), vm.Vector3(0, 0, 0), vm.Vector3(0, 1, 0));
     final proj = vm.makePerspectiveMatrix(1.0, 16 / 9, 0.1, 100.0);
-    final frustum = vm.Frustum()..setFromMatrix(proj * view);
+    final frustum = vm.Frustum()..setFromMatrix(proj.multiplied(view));
     final cull = VoxelFrustum(frustum, vm.Vector3(-0.3, -0.9, 0.2));
 
     expect(cull.sees(vm.Vector3(0, 0, 0), vm.Vector3.all(2)), isTrue);

@@ -141,11 +141,7 @@ final class VoxelGpuRecordStore {
       scene_gpu.writeGeometryData(lease.buffer, part.records, destinationOffsetInBytes: 0);
       lease.buffer.flush(offsetInBytes: 0, lengthInBytes: recordBytes);
     }
-    final recordView = scene_gpu.BufferView(
-      lease.buffer,
-      offsetInBytes: 0,
-      lengthInBytes: recordBytes,
-    );
+    final recordView = scene_gpu.BufferView(lease.buffer, offsetInBytes: 0, lengthInBytes: recordBytes);
     return (
       vertexStreams: [templateVertices, recordView],
       vertexCount: vertexCount,

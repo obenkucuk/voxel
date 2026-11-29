@@ -205,9 +205,7 @@ final class SubBox16 {
 
 /// Visual and physical shape description for a block ID.
 final class VoxelRenderShape {
-  const VoxelRenderShape.standard(this.kind)
-    : assert(kind != VoxelShapeKind.custom),
-      subBoxes = const [];
+  const VoxelRenderShape.standard(this.kind) : assert(kind != VoxelShapeKind.custom), subBoxes = const [];
 
   const VoxelRenderShape.custom(this.subBoxes) : kind = VoxelShapeKind.custom;
 

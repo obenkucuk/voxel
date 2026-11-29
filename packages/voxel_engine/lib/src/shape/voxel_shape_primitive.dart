@@ -44,7 +44,9 @@ final class RoundedBoxPrimitive extends VoxelShapePrimitive {
       origin.clone(),
       vm.Vector3(origin.x + sizeX * pitch, origin.y + sizeY * pitch, origin.z + sizeZ * pitch),
     );
-    return cornerRadius <= 0 ? VoxelAnalyticalShape.box(box) : VoxelAnalyticalShape.roundedBox(box, cornerRadius * pitch);
+    return cornerRadius <= 0
+        ? VoxelAnalyticalShape.box(box)
+        : VoxelAnalyticalShape.roundedBox(box, cornerRadius * pitch);
   }
 }
 

@@ -33,19 +33,16 @@ void main() {
       ];
       ChunkKey chunkFor(ChunkKey region) => (x: region.x * 2, y: region.y * 2, z: region.z * 2);
 
-      final chunkReader = (VoxelModel(width: 16, height: 16, depth: 16)..setBlock(1, 1, 1, 0xFF3399FF))
-          .chunkReader((x: 0, y: 0, z: 0))!;
+      final chunkReader = (VoxelModel(
+        width: 16,
+        height: 16,
+        depth: 16,
+      )..setBlock(1, 1, 1, 0xFF3399FF)).chunkReader((x: 0, y: 0, z: 0))!;
       final snapshot = (chunkReader as VoxelChunk).snapshotBytes();
 
       for (final region in regions) {
         final parts = await session.mesh(
-          VoxelMeshJob(
-            region: region,
-            chunks: {chunkFor(region): chunkReader},
-            width: 256,
-            height: 32,
-            depth: 256,
-          ),
+          VoxelMeshJob(region: region, chunks: {chunkFor(region): chunkReader}, width: 256, height: 32, depth: 256),
         );
         expect(parts, isNotEmpty);
       }
@@ -58,10 +55,9 @@ void main() {
       final active = pool.acquire();
       final inputMap = {
         for (final r in regions)
-          r: VoxelWorkerInput(
-            VoxelMeshJob(region: r, chunks: const {}, width: 256, height: 32, depth: 256),
-            {chunkFor(r): snapshot},
-          ),
+          r: VoxelWorkerInput(VoxelMeshJob(region: r, chunks: const {}, width: 256, height: 32, depth: 256), {
+            chunkFor(r): snapshot,
+          }),
       };
 
       // Wave 1 & Wave 2 via active sessionId concurrent jobs.

@@ -16,11 +16,8 @@ typedef _TerrainShaderSlots = ({scene_gpu.UniformSlot frameInfo, scene_gpu.Unifo
 /// GPU-instanced `12`-byte (`uvec3`) terrain geometry drawing all quads of a
 /// region surface in one draw call using shared 4-corner unit quad templates.
 class InstancedTerrainGeometry extends Geometry {
-  InstancedTerrainGeometry(
-    Uint32List quadWords,
-    Aabb3 bounds, {
-    required this.pool,
-  }) : quadCount = quadWords.length ~/ 3 {
+  InstancedTerrainGeometry(Uint32List quadWords, Aabb3 bounds, {required this.pool})
+    : quadCount = quadWords.length ~/ 3 {
     setVertexShader(_vertexShader ??= TerrainMaterial.shader('TerrainVertex'));
     final templates = SharedVoxelTemplates.resolve();
     final recordBytes = quadWords.lengthInBytes;

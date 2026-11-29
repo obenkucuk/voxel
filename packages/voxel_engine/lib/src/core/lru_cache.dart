@@ -2,11 +2,8 @@ import 'dart:collection';
 
 /// Generic O(1) LRU cache with entry-count and optional byte-budget eviction.
 final class LruCache<K, V> {
-  LruCache({
-    required this.maxEntries,
-    this.maxBytes,
-    this.sizeOf,
-  }) : assert(maxBytes == null || sizeOf != null, 'sizeOf is required when maxBytes is set');
+  LruCache({required this.maxEntries, this.maxBytes, this.sizeOf})
+    : assert(maxBytes == null || sizeOf != null, 'sizeOf is required when maxBytes is set');
 
   final int maxEntries;
   final int? maxBytes;

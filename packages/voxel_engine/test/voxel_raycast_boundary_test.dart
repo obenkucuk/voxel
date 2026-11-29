@@ -101,11 +101,10 @@ void main() {
       ..setBlock(0, 0, 1, color)
       ..setBlock(1, 0, 0, color)
       ..setBlock(1, 1, 1, color);
-    expect(raycastVoxels(model, .5, .5, .5, 1 + 1e-9, 1, 1, boundaryPolicy: VoxelRayBoundaryPolicy.orderedTouches)?.cell, (
-      x: 1,
-      y: 0,
-      z: 0,
-    ));
+    expect(
+      raycastVoxels(model, .5, .5, .5, 1 + 1e-9, 1, 1, boundaryPolicy: VoxelRayBoundaryPolicy.orderedTouches)?.cell,
+      (x: 1, y: 0, z: 0),
+    );
     expect(cast(model, vm.Vector3.all(.5), vm.Vector3.all(1), maxDistance: .49), isNull);
     expect(cast(model, vm.Vector3.all(.5), vm.Vector3.all(1), maxDistance: .5)?.cell, (x: 0, y: 0, z: 1));
     expect(cast(model, vm.Vector3.all(.5), vm.Vector3.zero()), isNull);

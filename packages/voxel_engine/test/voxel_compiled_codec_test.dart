@@ -49,7 +49,10 @@ void main() {
     test('compiled fixture ${fixture.key} preserves contents/order and owns buffers', () {
       final compiled = compile(fixture.value);
       final unaligned = Uint8List(compiled.bytes.length + 1)..setAll(1, compiled.bytes);
-      final model = VoxelCompiledCodec.decode(Uint8List.sublistView(unaligned, 1), expectedSourceSha256: compiled.digest);
+      final model = VoxelCompiledCodec.decode(
+        Uint8List.sublistView(unaligned, 1),
+        expectedSourceSha256: compiled.digest,
+      );
       unaligned.fillRange(0, unaligned.length, 0);
       expectSame(model, compiled.model);
     });

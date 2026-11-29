@@ -69,14 +69,7 @@ class ChunkWriter {
 
   /// Stamps [prefab] anchored at world `([wx], [wy], [wz])` into this chunk,
   /// remapping stored voxel/role values via [palette] when non-null.
-  void placePrefab(
-    VoxelPrefab prefab,
-    int wx,
-    int wy,
-    int wz, {
-    List<int>? palette,
-    bool Function(int current)? over,
-  }) {
+  void placePrefab(VoxelPrefab prefab, int wx, int wy, int wz, {List<int>? palette, bool Function(int current)? over}) {
     prefab.visitInBounds(
       originX: wx,
       originY: wy,
