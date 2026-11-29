@@ -1,63 +1,198 @@
 part of 'voxel_mesher.dart';
 
+const double _unitRoundedSize = (1 | (1 << 6) | (1 << 12)) + 0.0;
+
 /// Rounded facades expose grooves between otherwise buried cells. Emit boxes
 /// in bounded region batches.
-List<VoxelMeshPart> _meshRoundedRegion(
-  VoxelMeshJob job,
-  _CompositeScratch scratch, {
-  _RegionMeshCache? cache,
-  bool blocksLoaded = false,
-}) {
-  final cubes = _MeshWriter(job.renderColors, kind: VoxelMeshKind.roundedCubes);
+List<VoxelMeshPart> _meshRoundedRegion(VoxelMeshJob job, _CompositeScratch scratch) {
   // Snapshot neighborhoods have a 16-cell halo. Larger rounded samples
   // would miss neighbor occupancy beyond that halo.
   final step = job.step.clamp(1, 16);
+  if (step == 1) {
+    return _meshRoundedStep1Direct(job, scratch);
+  }
+  final cubes = _MeshWriter(job.renderColors, kind: VoxelMeshKind.roundedCubes);
   final ox = job.region.x * voxelRegionSize;
   final oy = job.region.y * voxelRegionSize;
   final oz = job.region.z * voxelRegionSize;
-  final slices = cache?.roundedSlices;
-  final dirtySlices = cache?.dirtyRoundedSlices;
-  final useSliceCache = cache != null && slices != null && dirtySlices != null && step == 1;
-  if (!blocksLoaded) {
-    if (step == 1) {
-      scratch.loadBlocksOnly(job);
-    } else {
-      scratch.loadRoundedBlocksOnly(job, step);
-    }
-  }
+  scratch.loadRoundedBlocksOnly(job, step);
   const b = _CompositeScratch.b;
   const sliceStride = b * b;
   final blocks = scratch._blocks;
+  final renderColors = job.renderColors;
+  final hasRenderColors = renderColors.isNotEmpty;
 
   for (var y = 0; y < voxelRegionSize && oy + y < job.height; y += step) {
-    if (useSliceCache && cache.valid && dirtySlices[y] == 0) {
-      cubes.append(slices[y]);
-      continue;
-    }
-    final sliceWriter = useSliceCache
-        ? _MeshWriter(job.renderColors, kind: VoxelMeshKind.roundedCubes, initialCapacity: 32)
-        : cubes;
     final yOff = (y + 1) * sliceStride;
     for (var z = 0; z < voxelRegionSize && oz + z < job.depth; z += step) {
       final rowOff = yOff + (z + 1) * b + 1;
       for (var x = 0; x < voxelRegionSize && ox + x < job.width; x += step) {
-        final index = rowOff + x;
-        final color = blocks[index];
+        final color = blocks[rowOff + x];
         if (color == 0) continue;
         final sx = (job.width - ox - x).clamp(1, step);
         final sy = (job.height - oy - y).clamp(1, step);
         final sz = (job.depth - oz - z).clamp(1, step);
         final position = x | (y << 5) | (z << 10);
         final size = sx | (sy << 6) | (sz << 12);
-        sliceWriter.record(position, size, (job.renderColors[color] ?? color) & 0xFFFFFF);
+        final outColor = hasRenderColors ? (renderColors[color] ?? color) : color;
+        cubes.record(position, size, outColor & 0xFFFFFF);
       }
-    }
-    if (useSliceCache) {
-      final parts = sliceWriter.finish();
-      slices[y] = parts;
-      cache.rebuiltSlices++;
-      cubes.append(parts);
     }
   }
   return cubes.finish();
+}
+
+/// Fast uncached step-1 rounded mesher reading directly from the `2×2×2` core
+/// chunks (using occupancy bitmasks when available) into a reusable flat buffer.
+List<VoxelMeshPart> _meshRoundedStep1Direct(VoxelMeshJob job, _CompositeScratch scratch) {
+  final ox = job.region.x * voxelRegionSize;
+  final oy = job.region.y * voxelRegionSize;
+  final oz = job.region.z * voxelRegionSize;
+  final maxX = (job.width - ox).clamp(0, voxelRegionSize);
+  final maxY = (job.height - oy).clamp(0, voxelRegionSize);
+  final maxZ = (job.depth - oz).clamp(0, voxelRegionSize);
+  if (maxX == 0 || maxY == 0 || maxZ == 0) return const [];
+
+  final baseCx = job.region.x * 2;
+  final baseCy = job.region.y * 2;
+  final baseCz = job.region.z * 2;
+  final renderColors = job.renderColors;
+  final hasRenderColors = renderColors.isNotEmpty;
+  final out = scratch._roundedOut;
+  var cursor = 0;
+
+  final run0 = maxX < 16 ? maxX : 16;
+  final run1 = maxX > 16 ? maxX - 16 : 0;
+  final mask0 = (1 << run0) - 1;
+  final mask1 = run1 > 0 ? (1 << run1) - 1 : 0;
+
+  for (var y = 0; y < maxY; y++) {
+    final cy = baseCy + (y >> 4);
+    final localY = (y & 15) << 8;
+    final posY = y << 5;
+    for (var z = 0; z < maxZ; z++) {
+      final cz = baseCz + (z >> 4);
+      final localRow = localY | ((z & 15) << 4);
+      final posYZ = posY | (z << 10);
+
+      final c0 = job.chunkAt(baseCx, cy, cz);
+      if (c0 != null) {
+        final occ = c0.occupancy;
+        if (occ != null) {
+          var bits = (occ.cells[localRow >> 5] >>> (localRow & 31)) & mask0;
+          while (bits != 0) {
+            final lx = ctz32(bits);
+            bits &= bits - 1;
+            final color = c0.get(localRow | lx);
+            final outColor = hasRenderColors ? (renderColors[color] ?? color) : color;
+            out[cursor] = (posYZ | lx).toDouble();
+            out[cursor + 1] = _unitRoundedSize;
+            out[cursor + 2] = (outColor & 0xFFFFFF).toDouble();
+            cursor += 3;
+          }
+        } else {
+          for (var lx = 0; lx < run0; lx++) {
+            final color = c0.get(localRow | lx);
+            if (color == 0) continue;
+            final outColor = hasRenderColors ? (renderColors[color] ?? color) : color;
+            out[cursor] = (posYZ | lx).toDouble();
+            out[cursor + 1] = _unitRoundedSize;
+            out[cursor + 2] = (outColor & 0xFFFFFF).toDouble();
+            cursor += 3;
+          }
+        }
+      }
+
+      if (run1 > 0) {
+        final c1 = job.chunkAt(baseCx + 1, cy, cz);
+        if (c1 != null) {
+          final occ = c1.occupancy;
+          if (occ != null) {
+            var bits = (occ.cells[localRow >> 5] >>> (localRow & 31)) & mask1;
+            while (bits != 0) {
+              final lx = ctz32(bits);
+              bits &= bits - 1;
+              final color = c1.get(localRow | lx);
+              final outColor = hasRenderColors ? (renderColors[color] ?? color) : color;
+              out[cursor] = (posYZ | (16 + lx)).toDouble();
+              out[cursor + 1] = _unitRoundedSize;
+              out[cursor + 2] = (outColor & 0xFFFFFF).toDouble();
+              cursor += 3;
+            }
+          } else {
+            for (var lx = 0; lx < run1; lx++) {
+              final color = c1.get(localRow | lx);
+              if (color == 0) continue;
+              final outColor = hasRenderColors ? (renderColors[color] ?? color) : color;
+              out[cursor] = (posYZ | (16 + lx)).toDouble();
+              out[cursor + 1] = _unitRoundedSize;
+              out[cursor + 2] = (outColor & 0xFFFFFF).toDouble();
+              cursor += 3;
+            }
+          }
+        }
+      }
+    }
+  }
+
+  if (cursor == 0) return const [];
+  return [VoxelMeshPart(out.sublist(0, cursor), kind: VoxelMeshKind.roundedCubes)];
+}
+
+/// Incremental step-1 rounded mesher backed by [_RegionMeshCache]. Rebuilds
+/// only dirty Y slices into a scratch buffer and assembles the owned output
+/// buffer in a single exact-sized allocation.
+List<VoxelMeshPart> _meshRoundedRegionCached(VoxelMeshJob job, _CompositeScratch scratch, _RegionMeshCache cache) {
+  final ox = job.region.x * voxelRegionSize;
+  final oy = job.region.y * voxelRegionSize;
+  final oz = job.region.z * voxelRegionSize;
+  final maxX = (job.width - ox).clamp(0, voxelRegionSize);
+  final maxY = (job.height - oy).clamp(0, voxelRegionSize);
+  final maxZ = (job.depth - oz).clamp(0, voxelRegionSize);
+
+  final slices = cache.roundedSlices;
+  final dirtySlices = cache.dirtyRoundedSlices;
+  final source = cache.source;
+  final sliceBuf = scratch._roundedSliceBuf;
+  final renderColors = job.renderColors;
+  final hasRenderColors = renderColors.isNotEmpty;
+  final isValid = cache.valid;
+
+  var totalFloats = 0;
+  for (var y = 0; y < maxY; y++) {
+    if (!isValid || dirtySlices[y] != 0) {
+      var cursor = 0;
+      final yOff = y << 10;
+      final posY = y << 5;
+      for (var z = 0; z < maxZ; z++) {
+        final rowOff = yOff | (z << 5);
+        final posYZ = posY | (z << 10);
+        for (var x = 0; x < maxX; x++) {
+          final color = source[rowOff | x];
+          if (color == 0) continue;
+          final outColor = hasRenderColors ? (renderColors[color] ?? color) : color;
+          sliceBuf[cursor] = (posYZ | x).toDouble();
+          sliceBuf[cursor + 1] = _unitRoundedSize;
+          sliceBuf[cursor + 2] = (outColor & 0xFFFFFF).toDouble();
+          cursor += 3;
+        }
+      }
+      slices[y] = cursor == 0 ? _RegionMeshCache._emptySlice : sliceBuf.sublist(0, cursor);
+      cache.rebuiltSlices++;
+    }
+    totalFloats += slices[y].length;
+  }
+
+  if (totalFloats == 0) return const [];
+  final result = Float32List(totalFloats);
+  var offset = 0;
+  for (var y = 0; y < maxY; y++) {
+    final slice = slices[y];
+    final len = slice.length;
+    if (len != 0) {
+      result.setRange(offset, offset + len, slice);
+      offset += len;
+    }
+  }
+  return [VoxelMeshPart(result, kind: VoxelMeshKind.roundedCubes)];
 }

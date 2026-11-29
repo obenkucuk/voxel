@@ -124,25 +124,27 @@ void mergeTerrainGreedyFaces({
   required TerrainQuadBuffer solid,
   required TerrainQuadBuffer liquid,
   required TerrainMeshStats stats,
+  int maxY = ChunkSize.sizeY,
 }) {
-  final cell = Int32List(3);
   final aoMaskTable = terrainAoMergeMask;
   const sizeY = ChunkSize.sizeY;
+  final boundY = maxY.clamp(0, sizeY);
 
   for (var f = 0; f < 6; f++) {
     final faces = facesByDir[f];
     final n = terrainNormalAxis[f];
     final u = terrainUAxis[f];
     final v = terrainVAxis[f];
+    final nw = n == 1 ? boundY : terrainAxisSize[n];
     final nu = terrainAxisSize[u];
-    final nv = terrainAxisSize[v];
+    final nv = v == 1 ? boundY : terrainAxisSize[v];
     final su = terrainAxisStride[u];
     final sv = terrainAxisStride[v];
     final sn = terrainAxisStride[n];
     final aoTableBase = f << 8;
     final maxMergeV = math.min(nv, 64);
 
-    for (var w = 0; w < terrainAxisSize[n]; w++) {
+    for (var w = 0; w < nw; w++) {
       if (sliceActive[f * sizeY + w] == 0) continue;
       sliceActive[f * sizeY + w] = 0;
       for (var b = 0; b < nv; b++) {
@@ -177,18 +179,29 @@ void mergeTerrainGreedyFaces({
               faces[row + i * su] = 0;
             }
           }
-          cell[n] = w;
-          cell[u] = a;
-          cell[v] = b;
+          final int cx, cy, cz;
+          if (f < 2) {
+            cx = a;
+            cy = w;
+            cz = b;
+          } else if (f < 4) {
+            cx = w;
+            cy = b;
+            cz = a;
+          } else {
+            cx = a;
+            cy = b;
+            cz = w;
+          }
           _emitGreedyQuad(
             (key & terrainKeyLiquid) != 0 ? liquid : solid,
             palette,
             stats,
             f,
             key,
-            cell[0],
-            cell[1],
-            cell[2],
+            cx,
+            cy,
+            cz,
             width,
             height,
           );

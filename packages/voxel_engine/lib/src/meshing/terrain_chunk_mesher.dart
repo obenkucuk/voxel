@@ -130,8 +130,6 @@ final class ChunkMesher {
   static const int _sizeX = ChunkSize.sizeX;
   static const int _sizeZ = ChunkSize.sizeZ;
   static const int _sizeY = ChunkSize.sizeY;
-  static const int _pxShift = terrainPxShift;
-  static const int _layerShift = terrainLayerShift;
   static const int _chunkVolume = ChunkSize.volume;
   static const int _air = 0;
   static const int _maxLight = terrainMaxLight;
@@ -216,38 +214,47 @@ final class ChunkMesher {
     }
   }
 
-  void _fillRing(List<Uint8List?> ring) {
-    _copyChunk(ring[0], 0, 0);
-    _copyChunk(ring[1], -_sizeX, 0);
-    _copyChunk(ring[2], _sizeX, 0);
-    _copyChunk(ring[3], 0, -_sizeZ);
-    _copyChunk(ring[4], 0, _sizeZ);
-    _copyChunk(ring[5], -_sizeX, -_sizeZ);
-    _copyChunk(ring[6], _sizeX, -_sizeZ);
-    _copyChunk(ring[7], -_sizeX, _sizeZ);
-    _copyChunk(ring[8], _sizeX, _sizeZ);
-
-    var topY = _sizeY - 1;
-    while (topY >= 0) {
-      final base = topY << _layerShift;
-      var any = false;
-      for (var z = 1; z <= 48; z++) {
-        final row = base + (z << _pxShift);
-        for (var x = row + 1; x <= row + 48; x++) {
-          if (_blocks[x] != _air) {
-            any = true;
-            break;
-          }
+  static int _findChunkTopY(Uint8List vol) {
+    // 256 bytes per horizontal layer = 32 uint64 words.
+    if ((vol.offsetInBytes & 7) == 0) {
+      final words = Uint64List.view(vol.buffer, vol.offsetInBytes, _chunkVolume >> 3);
+      for (var y = _sizeY - 1; y >= 0; y--) {
+        final base = y << 5;
+        for (var i = 0; i < 32; i++) {
+          if (words[base + i] != 0) return y;
         }
-        if (any) break;
       }
-      if (any) break;
-      topY--;
+      return -1;
     }
+    for (var y = _sizeY - 1; y >= 0; y--) {
+      final base = y << 8;
+      for (var i = 0; i < 256; i++) {
+        if (vol[base + i] != 0) return y;
+      }
+    }
+    return -1;
+  }
+
+  void _fillRing(List<Uint8List?> ring) {
+    var topY = -1;
+    void copyAt(Uint8List? vol, int ox, int oz) {
+      final t = _copyChunk(vol, ox, oz);
+      if (t > topY) topY = t;
+    }
+
+    copyAt(ring[0], 0, 0);
+    copyAt(ring[1], -_sizeX, 0);
+    copyAt(ring[2], _sizeX, 0);
+    copyAt(ring[3], 0, -_sizeZ);
+    copyAt(ring[4], 0, _sizeZ);
+    copyAt(ring[5], -_sizeX, -_sizeZ);
+    copyAt(ring[6], _sizeX, -_sizeZ);
+    copyAt(ring[7], -_sizeX, _sizeZ);
+    copyAt(ring[8], _sizeX, _sizeZ);
     _topY = topY;
   }
 
-  void _copyChunk(Uint8List? vol, int ox, int oz) {
+  int _copyChunk(Uint8List? vol, int ox, int oz) {
     if (vol == null || vol.length < _chunkVolume) {
       for (var y = 0; y <= _prevTopY; y++) {
         for (var z = 0; z < _sizeZ; z++) {
@@ -255,14 +262,24 @@ final class ChunkMesher {
           _blocks.fillRange(dst, dst + _sizeX, 0);
         }
       }
-      return;
+      return -1;
     }
-    for (var y = 0; y < _sizeY; y++) {
+    final topY = _findChunkTopY(vol);
+    for (var y = 0; y <= topY; y++) {
       for (var z = 0; z < _sizeZ; z++) {
         final dst = terrainCellIndex(ox, y, oz + z);
         _blocks.setRange(dst, dst + _sizeX, vol, ChunkSize.index(0, y, z));
       }
     }
+    if (topY < _prevTopY) {
+      for (var y = topY + 1; y <= _prevTopY; y++) {
+        for (var z = 0; z < _sizeZ; z++) {
+          final dst = terrainCellIndex(ox, y, oz + z);
+          _blocks.fillRange(dst, dst + _sizeX, 0);
+        }
+      }
+    }
+    return topY;
   }
 
   bool _isSectionShellOpaque(int yBase) {
@@ -468,13 +485,22 @@ final class ChunkMesher {
   ({Uint8List sky, Uint8List block}) _extractLightVolumes() {
     final skyOut = Uint8List(_chunkVolume);
     final blockOut = Uint8List(_chunkVolume);
-    for (var y = 0; y < _sizeY; y++) {
+    if (!lighting) {
+      skyOut.fillRange(0, _chunkVolume, _maxLight);
+      return (sky: skyOut, block: blockOut);
+    }
+    final limit = math.min(_topY, _sizeY - 1);
+    for (var y = 0; y <= limit; y++) {
       for (var z = 0; z < _sizeZ; z++) {
         final dst = ChunkSize.index(0, y, z);
         final src = terrainCellIndex(0, y, z);
         skyOut.setRange(dst, dst + _sizeX, _sky, src);
         blockOut.setRange(dst, dst + _sizeX, _glow, src);
       }
+    }
+    final airStart = (limit + 1) * (_sizeX * _sizeZ);
+    if (airStart < _chunkVolume) {
+      skyOut.fillRange(airStart, _chunkVolume, _maxLight);
     }
     return (sky: skyOut, block: blockOut);
   }
@@ -509,6 +535,7 @@ final class ChunkMesher {
       solid: solid,
       liquid: liquid,
       stats: _stats,
+      maxY: math.max(0, math.min(_topY + 1, _sizeY)),
     );
     _prevTopY = _topY;
 

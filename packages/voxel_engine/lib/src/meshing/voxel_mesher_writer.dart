@@ -1,11 +1,11 @@
 part of 'voxel_mesher.dart';
 
 final class _MeshWriter {
-  _MeshWriter(this.renderColors, {required this.kind, this._initialCapacity = 256});
+  _MeshWriter(this.renderColors, {required this.kind});
 
   final Map<int, int> renderColors;
   final VoxelMeshKind kind;
-  final int _initialCapacity;
+  static const int _initialCapacity = 256;
   final parts = <VoxelMeshPart>[];
   int _capacity = 0, _count = 0;
   Float32List _records = Float32List(0);

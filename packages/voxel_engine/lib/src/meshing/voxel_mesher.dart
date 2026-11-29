@@ -92,15 +92,8 @@ final class VoxelMesher {
       return _meshRegionWithScratch(job, _scratch);
     }
     if (entry == null || !entry.matches(job)) entry = _RegionMeshCache(job);
-    _scratch.loadBlocksOnly(job);
-    final changed = entry.findChangedBlocks(_scratch._blocks);
-    if (changed != null) {
-      entry.markDirtySlices(changed);
-    } else {
-      entry.invalidate();
-    }
-    entry.source.setAll(0, _scratch._blocks);
-    final parts = _meshRoundedRegion(job, _scratch, cache: entry, blocksLoaded: true);
+    entry.syncAndDiff(job);
+    final parts = _meshRoundedRegionCached(job, _scratch, entry);
     if (entry.lastIncremental) {
       _incremental++;
     } else {
@@ -127,15 +120,25 @@ final class _RegionMeshCache {
       rounded = job.rounded,
       step = job.step,
       colors = Map.of(job.renderColors),
-      roundedSlices = List<List<VoxelMeshPart>>.generate(voxelRegionSize, (_) => const []),
-      dirtyRoundedSlices = Uint8List(voxelRegionSize);
+      roundedSlices = List<Float32List>.filled(voxelRegionSize, _emptySlice),
+      dirtyRoundedSlices = Uint8List(voxelRegionSize),
+      _cachedChunks = List<VoxelChunk?>.filled(8, null),
+      _cachedRevs = Int32List(8)..fillRange(0, 8, _revUninitialized);
+
+  static final Float32List _emptySlice = Float32List(0);
+  static const int _revEmpty = -1;
+  static const int _revUninitialized = -2;
 
   final int width, height, depth, step;
   final bool rounded;
   final Map<int, int> colors;
-  final source = Uint32List(_CompositeScratch.b * _CompositeScratch.b * _CompositeScratch.b);
-  final List<List<VoxelMeshPart>> roundedSlices;
+
+  /// Core `32×32×32` block colors indexed by `x | (z << 5) | (y << 10)`.
+  final source = Uint32List(voxelRegionSize * voxelRegionSize * voxelRegionSize);
+  final List<Float32List> roundedSlices;
   final Uint8List dirtyRoundedSlices;
+  final List<VoxelChunk?> _cachedChunks;
+  final Int32List _cachedRevs;
   bool valid = false, lastIncremental = false;
   int rebuiltSlices = 0;
 
@@ -150,8 +153,8 @@ final class _RegionMeshCache {
   int get bytes {
     var total = source.lengthInBytes + dirtyRoundedSlices.lengthInBytes + voxelRegionSize * 8 + 256;
     for (final slice in roundedSlices) {
-      for (final part in slice) {
-        total += part.gpuBytes + 64;
+      if (slice.isNotEmpty) {
+        total += slice.lengthInBytes + 64;
       }
     }
     return total;
@@ -163,33 +166,135 @@ final class _RegionMeshCache {
     lastIncremental = false;
   }
 
-  void invalidate() {
+  /// Synchronizes [source] with the `2×2×2` core chunks of [job] in place,
+  /// skipping unchanged [VoxelChunk]s in O(1) via identity + revision check,
+  /// and marks dirty Y slices when the total changed cell count stays within
+  /// [VoxelChange.maxTrackedCells].
+  void syncAndDiff(VoxelMeshJob job) {
     resetIncrementalCounters();
-    valid = false;
-  }
+    final wasValid = valid;
+    final ox = job.region.x * voxelRegionSize;
+    final oy = job.region.y * voxelRegionSize;
+    final oz = job.region.z * voxelRegionSize;
+    final maxX = (job.width - ox).clamp(0, voxelRegionSize);
+    final maxY = (job.height - oy).clamp(0, voxelRegionSize);
+    final maxZ = (job.depth - oz).clamp(0, voxelRegionSize);
+    final baseCx = job.region.x * 2;
+    final baseCy = job.region.y * 2;
+    final baseCz = job.region.z * 2;
 
-  /// Returns changed block indices when within [VoxelChange.maxTrackedCells],
-  /// or `null` when a full rebuild is required.
-  List<int>? findChangedBlocks(Uint32List blocks) {
-    resetIncrementalCounters();
-    if (!valid) return null;
-    final changed = <int>[];
-    for (var i = 0; i < source.length; i++) {
-      if (source[i] == blocks[i]) continue;
-      changed.add(i);
-      if (changed.length > VoxelChange.maxTrackedCells) return null;
-    }
-    return changed;
-  }
+    var changedCount = 0;
+    var exceeded = !wasValid;
 
-  void markDirtySlices(List<int> changed) {
-    lastIncremental = true;
-    const b = _CompositeScratch.b;
-    for (final index in changed) {
-      final y = index ~/ (b * b) - 1;
-      if (y >= 0 && y < voxelRegionSize) {
-        dirtyRoundedSlices[y] = 1;
+    for (var cyOff = 0; cyOff < 2; cyOff++) {
+      final y0 = cyOff << 4;
+      if (y0 >= maxY) {
+        for (var czOff = 0; czOff < 2; czOff++) {
+          for (var cxOff = 0; cxOff < 2; cxOff++) {
+            final slot = (cyOff << 2) | (czOff << 1) | cxOff;
+            _cachedChunks[slot] = null;
+            _cachedRevs[slot] = _revEmpty;
+          }
+        }
+        continue;
       }
+      final yEnd = maxY - y0 < 16 ? maxY - y0 : 16;
+      for (var czOff = 0; czOff < 2; czOff++) {
+        final z0 = czOff << 4;
+        if (z0 >= maxZ) {
+          for (var cxOff = 0; cxOff < 2; cxOff++) {
+            final slot = (cyOff << 2) | (czOff << 1) | cxOff;
+            _cachedChunks[slot] = null;
+            _cachedRevs[slot] = _revEmpty;
+          }
+          continue;
+        }
+        final zEnd = maxZ - z0 < 16 ? maxZ - z0 : 16;
+        for (var cxOff = 0; cxOff < 2; cxOff++) {
+          final x0 = cxOff << 4;
+          final slot = (cyOff << 2) | (czOff << 1) | cxOff;
+          if (x0 >= maxX) {
+            _cachedChunks[slot] = null;
+            _cachedRevs[slot] = _revEmpty;
+            continue;
+          }
+          final xEnd = maxX - x0 < 16 ? maxX - x0 : 16;
+          final chunk = job.chunkAt(baseCx + cxOff, baseCy + cyOff, baseCz + czOff);
+
+          if (wasValid) {
+            if (chunk == null) {
+              if (_cachedChunks[slot] == null && _cachedRevs[slot] == _revEmpty) {
+                continue;
+              }
+            } else if (chunk is VoxelChunk &&
+                identical(chunk, _cachedChunks[slot]) &&
+                chunk.revision == _cachedRevs[slot]) {
+              continue;
+            }
+          }
+
+          if (chunk == null) {
+            for (var ly = 0; ly < yEnd; ly++) {
+              final y = y0 + ly;
+              final yBase = (y << 10) | x0;
+              var sliceDirty = false;
+              for (var lz = 0; lz < zEnd; lz++) {
+                final row = yBase | ((z0 + lz) << 5);
+                for (var lx = 0; lx < xEnd; lx++) {
+                  final idx = row + lx;
+                  if (source[idx] != 0) {
+                    source[idx] = 0;
+                    sliceDirty = true;
+                    if (!exceeded && ++changedCount > VoxelChange.maxTrackedCells) {
+                      exceeded = true;
+                    }
+                  }
+                }
+              }
+              if (sliceDirty) dirtyRoundedSlices[y] = 1;
+            }
+            _cachedChunks[slot] = null;
+            _cachedRevs[slot] = _revEmpty;
+          } else {
+            for (var ly = 0; ly < yEnd; ly++) {
+              final y = y0 + ly;
+              final yBase = (y << 10) | x0;
+              final localY = ly << 8;
+              var sliceDirty = false;
+              for (var lz = 0; lz < zEnd; lz++) {
+                final row = yBase | ((z0 + lz) << 5);
+                final localRow = localY | (lz << 4);
+                for (var lx = 0; lx < xEnd; lx++) {
+                  final color = chunk.get(localRow | lx);
+                  final idx = row + lx;
+                  if (source[idx] != color) {
+                    source[idx] = color;
+                    sliceDirty = true;
+                    if (!exceeded && ++changedCount > VoxelChange.maxTrackedCells) {
+                      exceeded = true;
+                    }
+                  }
+                }
+              }
+              if (sliceDirty) dirtyRoundedSlices[y] = 1;
+            }
+            if (chunk is VoxelChunk) {
+              _cachedChunks[slot] = chunk;
+              _cachedRevs[slot] = chunk.revision;
+            } else {
+              _cachedChunks[slot] = null;
+              _cachedRevs[slot] = _revUninitialized;
+            }
+          }
+        }
+      }
+    }
+
+    if (exceeded) {
+      valid = false;
+      lastIncremental = false;
+    } else {
+      lastIncremental = true;
     }
   }
 }

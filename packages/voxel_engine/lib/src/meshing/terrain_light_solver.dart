@@ -10,7 +10,15 @@ import 'terrain_mesher_scratch.dart';
 final class TerrainLightSolver {
   /// Creates a light solver configured with block opacity, shape, emission, and
   /// lighting enablement tables.
-  TerrainLightSolver({required this.opaque256, required this.shape, required this.emission, required this.lighting});
+  TerrainLightSolver({required this.opaque256, required this.shape, required this.emission, required this.lighting})
+    : _hasAnyEmitters = _detectEmitters(emission);
+
+  static bool _detectEmitters(Uint8List emission) {
+    for (var i = 1; i < emission.length; i++) {
+      if (emission[i] > 0) return true;
+    }
+    return false;
+  }
 
   /// 256-entry opacity lookup table indexed by block ID.
   final List<bool> opaque256;
@@ -23,6 +31,7 @@ final class TerrainLightSolver {
 
   /// Whether sky and block lighting propagation is enabled.
   final bool lighting;
+  final bool _hasAnyEmitters;
   final List<int> _emitters = [];
 
   /// Solves sky and block light volumes in [scratch] up to [topY], clearing
@@ -33,6 +42,8 @@ final class TerrainLightSolver {
     final sky = scratch.sky;
     final glow = scratch.glow;
     final queue = scratch.queue;
+    final dropHeight = scratch.skyDropHeight;
+    final skyBottom = scratch.skyBottom;
 
     final clearLimit = math.max(topY, prevTopY);
     final clearEnd = (clearLimit + 1) << terrainLayerShift;
@@ -52,44 +63,77 @@ final class TerrainLightSolver {
     }
 
     var tail = 0;
+    final hasEmitters = _hasAnyEmitters;
+    const strideY = terrainLayer;
+    var col = 0;
     for (var z = -terrainPad; z < ChunkSize.sizeZ + terrainPad; z++) {
-      for (var x = -terrainPad; x < ChunkSize.sizeX + terrainPad; x++) {
+      for (var x = -terrainPad; x < ChunkSize.sizeX + terrainPad; x++, col++) {
         var level = terrainMaxLight;
-        for (var y = activeTop; y >= 0; y--) {
-          final cell = terrainCellIndex(x, y, z);
+        var dropPlus1 = 0;
+        var lowestLit = ChunkSize.sizeY;
+        var cell = terrainCellIndex(x, activeTop, z);
+        for (var y = activeTop; y >= 0; y--, cell -= strideY) {
           final id = blocks[cell];
           if (id != 0) {
-            final e = id < emission.length ? emission[id] : 0;
-            if (e > 0) {
-              glow[cell] = e;
-              _emitters.add(cell);
+            if (hasEmitters) {
+              final e = id < emission.length ? emission[id] : 0;
+              if (e > 0) {
+                glow[cell] = e;
+                _emitters.add(cell);
+              }
             }
             if (opaque256[id]) {
+              if (dropPlus1 == 0) dropPlus1 = y + 1;
               level = 0;
+              if (!hasEmitters) break;
               continue;
             }
-            if (shape[id] == terrainShapeLiquid) level = math.max(0, level - 2);
+            if (shape[id] == terrainShapeLiquid) {
+              if (dropPlus1 == 0) dropPlus1 = y + 1;
+              level = math.max(0, level - 2);
+            }
           }
-          sky[cell] = level;
-          if (fullSkySeed && level > 1) queue[tail++] = cell;
+          if (level > 0) {
+            sky[cell] = level;
+            if (level > 1) {
+              lowestLit = y;
+              if (fullSkySeed) queue[tail++] = cell;
+            }
+          }
         }
+        dropHeight[col] = dropPlus1;
+        skyBottom[col] = lowestLit;
       }
     }
 
     if (!fullSkySeed) {
-      const hiX = ChunkSize.sizeX + terrainPad - 1;
-      const hiZ = ChunkSize.sizeZ + terrainPad - 1;
-      for (var y = 0; y <= topY; y++) {
-        for (var z = -terrainPad; z <= hiZ; z++) {
-          var cell = terrainCellIndex(-terrainPad, y, z);
-          for (var x = -terrainPad; x <= hiX; x++, cell++) {
+      // Only cells in `[skyBottom[c], max(dropHeight[c], 4 neighbours) - 1]`
+      // can have `sky > 1` AND a horizontal neighbour with `sky < level - 1`.
+      var cIdx = 0;
+      for (var rz = 0; rz < 48; rz++) {
+        final z = rz - terrainPad;
+        for (var rx = 0; rx < 48; rx++, cIdx++) {
+          var maxDrop = dropHeight[cIdx];
+          if (rx > 0 && dropHeight[cIdx - 1] > maxDrop) maxDrop = dropHeight[cIdx - 1];
+          if (rx < 47 && dropHeight[cIdx + 1] > maxDrop) maxDrop = dropHeight[cIdx + 1];
+          if (rz > 0 && dropHeight[cIdx - 48] > maxDrop) maxDrop = dropHeight[cIdx - 48];
+          if (rz < 47 && dropHeight[cIdx + 48] > maxDrop) maxDrop = dropHeight[cIdx + 48];
+          if (maxDrop == 0) continue;
+
+          final scanBottom = skyBottom[cIdx];
+          var scanTop = maxDrop - 1;
+          if (scanTop > topY) scanTop = topY;
+          if (scanBottom > scanTop) continue;
+
+          var cell = terrainCellIndex(rx - terrainPad, scanBottom, z);
+          for (var y = scanBottom; y <= scanTop; y++, cell += strideY) {
             final level = sky[cell];
             if (level <= 1) continue;
             final need = level - 1;
-            if ((x > -terrainPad && sky[cell - 1] < need) ||
-                (x < hiX && sky[cell + 1] < need) ||
-                (z > -terrainPad && sky[cell - terrainPx] < need) ||
-                (z < hiZ && sky[cell + terrainPx] < need)) {
+            if ((rx > 0 && sky[cell - 1] < need) ||
+                (rx < 47 && sky[cell + 1] < need) ||
+                (rz > 0 && sky[cell - terrainPx] < need) ||
+                (rz < 47 && sky[cell + terrainPx] < need)) {
               queue[tail++] = cell;
             }
           }

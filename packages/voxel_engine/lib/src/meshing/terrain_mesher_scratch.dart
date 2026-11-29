@@ -126,6 +126,8 @@ final class TerrainMesherScratch {
     required this.visVisited,
     required this.visQueue,
     required this.sectionFlags,
+    required this.skyDropHeight,
+    required this.skyBottom,
   });
 
   static TerrainMesherScratch? _shared;
@@ -154,6 +156,8 @@ final class TerrainMesherScratch {
       visVisited: Uint32List(128),
       visQueue: Int16List(4096),
       sectionFlags: Uint8List(8),
+      skyDropHeight: Uint8List(48 * 48),
+      skyBottom: Uint8List(48 * 48),
     );
   }
 
@@ -183,4 +187,10 @@ final class TerrainMesherScratch {
 
   /// Per-section (`0..7`) summary bitflags such as [terrainSectionEmpty].
   final Uint8List sectionFlags;
+
+  /// Per-column (`48 × 48`) `y + 1` of the highest sky-reducing block (`0` if clear).
+  final Uint8List skyDropHeight;
+
+  /// Per-column (`48 × 48`) lowest `y` where `sky > 1` after vertical drop (`128` if none).
+  final Uint8List skyBottom;
 }

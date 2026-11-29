@@ -17,6 +17,11 @@ final class _CompositeScratch {
   final _paddedHaloBits = Uint8List(b * b);
   bool _hasPaddedBits = false;
 
+  // Reusable flat output buffers for step-1 rounded meshing (max 32^3 cubes,
+  // 1024 cubes per Y slice). Avoids _MeshWriter doubling & tail compaction.
+  final _roundedOut = Float32List(voxelRegionSize * voxelRegionSize * voxelRegionSize * 3);
+  final _roundedSliceBuf = Float32List(voxelRegionSize * voxelRegionSize * 3);
+
   void loadBlocksOnly(VoxelMeshJob job, {bool downsample = false}) {
     final ox = job.region.x * voxelRegionSize;
     final oy = job.region.y * voxelRegionSize;
