@@ -4,7 +4,10 @@ import 'terrain_mesher_scratch.dart';
 
 /// 15-bit face-connectivity mask for a `16³` terrain section (Tommaso Checchi cave culling).
 extension type const SectionVisibilityMask(int raw) {
+  /// Mask where all 6 section faces are mutually visible.
   static const SectionVisibilityMask all = SectionVisibilityMask(0x7FFF);
+
+  /// Mask where no two distinct section faces can see each other.
   static const SectionVisibilityMask none = SectionVisibilityMask(0);
 
   /// Whether face [from] (`0..5`: `-Y, +Y, -X, +X, -Z, +Z`) can see face [to].
@@ -24,8 +27,11 @@ extension type const SectionVisibilityMask(int raw) {
 /// Uses a `512`-byte `Uint32List(128)` bitset (8× smaller than a byte table)
 /// and exits each section early as soon as all 6 faces are mutually connected.
 final class TerrainVisibilityBuilder {
+  /// Creates a stateless terrain section visibility builder.
   const TerrainVisibilityBuilder();
 
+  /// Lookup table mapping an ordered face pair `from * 6 + to` to its bit
+  /// index (`0..14`) in a [SectionVisibilityMask], or `-1` on the diagonal.
   static const List<int> pairBit = [
     -1, 0, 1, 2, 3, 4, // from 0 (-Y)
     0, -1, 5, 6, 7, 8, // from 1 (+Y)
@@ -35,29 +41,51 @@ final class TerrainVisibilityBuilder {
     4, 8, 11, 13, 14, -1, // from 5 (+Z)
   ];
 
-  Uint16List compute(TerrainMesherScratch scratch, List<bool> opaque, {required int topY}) {
+  /// Computes the 8 per-section visibility masks for the center chunk in
+  /// [scratch] and populates `scratch.sectionFlags`.
+  Uint16List compute(
+    TerrainMesherScratch scratch,
+    List<bool> opaque, {
+    required int topY,
+    List<bool>? skippableOpaque,
+  }) {
     final result = Uint16List(8);
     final visited = scratch.visVisited;
     final queue = scratch.visQueue;
     final blocks = scratch.blocks;
+    final sectionFlags = scratch.sectionFlags;
+    final skipOpaque = skippableOpaque ?? opaque;
 
     for (var sy = 0; sy < 8; sy++) {
       final yBase = sy * 16;
       if (yBase > topY) {
         result[sy] = SectionVisibilityMask.all.raw;
+        sectionFlags[sy] = terrainSectionEmpty;
         continue;
       }
 
       var opaqueCount = 0;
+      var skippableCount = 0;
+      var nonAirCount = 0;
       for (var ly = 0; ly < 16; ly++) {
         final y = yBase + ly;
         for (var lz = 0; lz < 16; lz++) {
           final row = terrainCellIndex(0, y, lz);
           for (var lx = 0; lx < 16; lx++) {
-            if (opaque[blocks[row + lx]]) opaqueCount++;
+            final id = blocks[row + lx];
+            if (id != 0) {
+              nonAirCount++;
+              if (opaque[id]) {
+                opaqueCount++;
+                if (skipOpaque[id]) skippableCount++;
+              }
+            }
           }
         }
       }
+      sectionFlags[sy] = nonAirCount == 0
+          ? terrainSectionEmpty
+          : (skippableCount == 4096 ? terrainSectionAllSkippableOpaque : 0);
       if (opaqueCount == 4096) {
         result[sy] = SectionVisibilityMask.none.raw;
         continue;

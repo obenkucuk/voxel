@@ -9,6 +9,7 @@ import 'package:vector_math/vector_math.dart' as vm;
 /// the resident voxel shader and flying cube mesh.
 final roundedBoxTemplate = RoundedBoxTemplate._();
 
+/// Radius-independent rounded box mesh template with deduplicated anchor-normal vertices.
 class RoundedBoxTemplate {
   RoundedBoxTemplate._() {
     final values = <double>[];
@@ -98,6 +99,10 @@ class RoundedBoxTemplate {
     vertices = Float32List.fromList(compact);
     indices = Uint16List.fromList(triangleIndices);
   }
+
+  /// Interleaved float32 vertex attributes `(anchorX, anchorY, anchorZ, normalX, normalY, normalZ)`.
   late final Float32List vertices;
+
+  /// Triangle vertex indices into [vertices].
   late final Uint16List indices;
 }

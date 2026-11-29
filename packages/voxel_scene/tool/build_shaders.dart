@@ -48,6 +48,7 @@ Future<void> main() async {
     'TerrainFragment': {'type': 'fragment', 'file': 'shaders/terrain.frag'},
     'TerrainCubeFragment': {'type': 'fragment', 'file': 'shaders/terrain_cube.frag'},
     'TerrainVertex': {'type': 'vertex', 'file': 'shaders/terrain_instanced.vert'},
+    'TerrainDepthVertex': {'type': 'vertex', 'file': 'shaders/terrain_instanced_depth.vert'},
   });
 
   buildBundle('assets/shaders/voxel.shaderbundle', {

@@ -6,32 +6,82 @@ import 'terrain_greedy_pass.dart';
 import 'terrain_mesher_scratch.dart';
 import 'terrain_quad_record.dart';
 
-/// Block shape codes used by the terrain mesher.
+/// Shape code for a standard full cube block.
 const int terrainShapeCube = 0;
+
+/// Shape code for a crossed-quad plant (such as tall grass).
 const int terrainShapeCross = 1;
+
+/// Shape code for a standing floor torch.
 const int terrainShapeTorch = 3;
+
+/// Shape code for a flower with a diagonal stem and top blossom box.
 const int terrainShapeFlower = 4;
+
+/// Shape code for a thin panel aligned along the Z face.
 const int terrainShapePanelZ = 5;
+
+/// Shape code for a thin panel aligned along the X face.
 const int terrainShapePanelX = 6;
+
+/// Shape code for a wall-mounted torch attached to an adjacent opaque face.
 const int terrainShapeWallTorch = 7;
+
+/// Shape code for a half-height bottom slab.
 const int terrainShapeSlab = 8;
+
+/// Shape code for a fence post that connects to adjacent opaque blocks or fences.
 const int terrainShapeFence = 9;
+
+/// Shape code for stairs ascending toward the north (`-Z`).
 const int terrainShapeStairsN = 10;
+
+/// Shape code for stairs ascending toward the east (`+X`).
 const int terrainShapeStairsE = 11;
+
+/// Shape code for stairs ascending toward the south (`+Z`).
 const int terrainShapeStairsS = 12;
+
+/// Shape code for stairs ascending toward the west (`-X`).
 const int terrainShapeStairsW = 13;
+
+/// Shape code for a low floor wire or dust layer.
 const int terrainShapeWire = 14;
+
+/// Shape code for a straight north-south rail segment.
 const int terrainShapeRailNs = 15;
+
+/// Shape code for a straight east-west rail segment.
 const int terrainShapeRailEw = 16;
+
+/// Shape code for a curved north-east rail segment.
 const int terrainShapeRailNe = 17;
+
+/// Shape code for a curved north-west rail segment.
 const int terrainShapeRailNw = 18;
+
+/// Shape code for a curved south-east rail segment.
 const int terrainShapeRailSe = 19;
+
+/// Shape code for a curved south-west rail segment.
 const int terrainShapeRailSw = 20;
+
+/// Shape code for a sloped rail ascending toward the north (`-Z`).
 const int terrainShapeRailSlopeN = 21;
+
+/// Shape code for a sloped rail ascending toward the east (`+X`).
 const int terrainShapeRailSlopeE = 22;
+
+/// Shape code for a sloped rail ascending toward the south (`+Z`).
 const int terrainShapeRailSlopeS = 23;
+
+/// Shape code for a sloped rail ascending toward the west (`-X`).
 const int terrainShapeRailSlopeW = 24;
+
+/// Shape code for a wall-mounted ladder.
 const int terrainShapeLadder = 25;
+
+/// Shape code for a block rendered from custom [VoxelRenderShape] sub-boxes.
 const int terrainShapeCustom = 26;
 
 /// All built-in non-custom shape codes for verification tests.
@@ -68,6 +118,8 @@ const List<int> terrainShapeIndices = [
 /// ladders, panels, slabs, fences, stairs, rails, wires, and custom `SubBox16`
 /// lists) while sharing the mesher's isolate-local scratch volumes.
 final class TerrainShapeEmitter {
+  /// Creates a non-cube shape emitter backed by [scratch], block lookup tables,
+  /// optional custom [renderShapes], and shared [stats].
   TerrainShapeEmitter({
     required TerrainMesherScratch scratch,
     required this.opaque256,
@@ -84,9 +136,17 @@ final class TerrainShapeEmitter {
   final Uint8List _blocks;
   final Uint8List _sky;
   final Uint8List _glow;
+
+  /// 256-entry opacity lookup table indexed by block ID.
   final List<bool> opaque256;
+
+  /// Block shape code table indexed by block ID.
   final Uint8List shape;
+
+  /// Optional custom render shapes indexed by block ID.
   final List<VoxelRenderShape>? renderShapes;
+
+  /// Shared per-chunk statistics accumulator updated as quads are emitted.
   final TerrainMeshStats stats;
 
   int _lsi = terrainMaxLight;

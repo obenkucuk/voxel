@@ -8,8 +8,10 @@ import 'vox_palette.dart';
 final class VoxTransform {
   const VoxTransform._(this._r, this._t);
 
+  /// Creates the identity transform with no rotation or translation.
   factory VoxTransform.identity() => const VoxTransform._([1, 0, 0, 0, 1, 0, 0, 0, 1], [0, 0, 0]);
 
+  /// Parses a transform from MagicaVoxel `_r` and `_t` node attributes.
   factory VoxTransform.fromAttributes(Map<String, String> attrs) {
     final rotation = int.parse(attrs['_r'] ?? '4');
     final a = rotation & 3, b = (rotation >> 2) & 3;
@@ -28,14 +30,17 @@ final class VoxTransform {
   static final _whitespace = RegExp(r'\s+');
   final List<int> _r, _t;
 
+  /// Whether the rotation component is the identity matrix.
   bool get isUnrotated => _r[0] == 1 && _r[4] == 1 && _r[8] == 1;
 
+  /// Transforms the integer point `([x], [y], [z])` by this rotation and translation.
   (int, int, int) point(int x, int y, int z) => (
     _r[0] * x + _r[1] * y + _r[2] * z + _t[0],
     _r[3] * x + _r[4] * y + _r[5] * z + _t[1],
     _r[6] * x + _r[7] * y + _r[8] * z + _t[2],
   );
 
+  /// Returns the composite transform applying [child] followed by this transform.
   VoxTransform compose(VoxTransform child) {
     final combined = List<int>.filled(9, 0);
     for (var row = 0; row < 3; row++) {
@@ -52,8 +57,13 @@ final class VoxTransform {
 
 /// One raw MagicaVoxel SIZE/XYZI model entry.
 final class VoxModelPart {
+  /// Creates a model part with its [size] and raw packed [voxels].
   const VoxModelPart(this.size, this.voxels);
+
+  /// Model dimensions `(x, y, z)` in MagicaVoxel Z-up coordinates.
   final (int, int, int) size;
+
+  /// Raw XYZI voxel bytes (4 bytes per voxel: `x`, `y`, `z`, `colorIndex`).
   final Uint8List voxels;
 }
 
@@ -62,6 +72,7 @@ typedef VoxPlacement = ({int model, VoxTransform transform, String? name});
 
 /// Decoded MagicaVoxel scene: models, palette and resolved placements.
 final class VoxScene {
+  /// Creates a decoded MagicaVoxel scene.
   const VoxScene({
     required this.models,
     required this.palette,
@@ -70,10 +81,19 @@ final class VoxScene {
     required this.hasSceneGraph,
   });
 
+  /// Raw model parts indexed by placement model ID.
   final List<VoxModelPart> models;
+
+  /// 256-entry ARGB palette used by the scene.
   final Uint32List palette;
+
+  /// Resolved visible model placements in the scene graph.
   final List<VoxPlacement> placements;
+
+  /// Names of scene graph objects skipped because they or their layers are hidden.
   final List<String> hiddenObjectNames;
+
+  /// Whether the source file contained explicit scene graph nodes (`nTRN`/`nGRP`/`nSHP`).
   final bool hasSceneGraph;
 
   /// Visits all opaque voxels of [placement] in Y-up right-handed coordinates.

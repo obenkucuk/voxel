@@ -1,37 +1,61 @@
 import 'dart:typed_data';
 
+/// Edge length of a cubic voxel chunk (`16` cells).
 const voxelChunkSize = 16;
+
+/// Total cell count of a cubic voxel chunk (`16 × 16 × 16 = 4096`).
 const voxelChunkVolume = 4096;
 
 /// Zero-cost wrapper for a packed 12-bit chunk-local cell index (`0..4095`).
 extension type const VoxelLocalIndex(int raw) {
+  /// Packs chunk-local coordinates `([x], [y], [z])` in `0..15` into a 12-bit index.
   @pragma('vm:prefer-inline')
   @pragma('dart2js:tryInline')
   @pragma('wasm:prefer-inline')
   factory VoxelLocalIndex.fromCoords(int x, int y, int z) =>
       VoxelLocalIndex((x & 15) | ((z & 15) << 4) | ((y & 15) << 8));
 
+  /// Unpacked local X coordinate (`0..15`).
   @pragma('vm:prefer-inline')
   @pragma('dart2js:tryInline')
   @pragma('wasm:prefer-inline')
   int get x => raw & 15;
 
+  /// Unpacked local Y coordinate (`0..15`).
   @pragma('vm:prefer-inline')
   @pragma('dart2js:tryInline')
   @pragma('wasm:prefer-inline')
   int get y => raw >> 8;
 
+  /// Unpacked local Z coordinate (`0..15`).
   @pragma('vm:prefer-inline')
   @pragma('dart2js:tryInline')
   @pragma('wasm:prefer-inline')
   int get z => (raw >> 4) & 15;
 }
 
-enum VoxelStorageMode { empty, uniform, sparse, palette, direct }
+/// Internal backing representation of a [VoxelChunk].
+enum VoxelStorageMode {
+  /// Chunk contains zero occupied cells.
+  empty,
+
+  /// All 4096 cells share one non-zero color value.
+  uniform,
+
+  /// Occupied cells are stored in a sparse map (`<= 48` cells).
+  sparse,
+
+  /// Cells are stored as 8-bit indices into a local palette of up to 256 colors.
+  palette,
+
+  /// Cells are stored directly as a 4096-entry 32-bit color array.
+  direct,
+}
 
 /// Immutable normalized ARGB palette for byte-indexed imports. Index zero is
 /// empty; transparent entries are skipped and other entries become opaque.
 final class VoxelPalette {
+  /// Creates a normalized ARGB palette from `1..256` [source] colors with index `0` empty.
   factory VoxelPalette(List<int> source) {
     if (source.isEmpty || source.length > 256) {
       throw ArgumentError('Indexed palettes require 1 to 256 entries.');
@@ -52,13 +76,18 @@ final class VoxelPalette {
 
   VoxelPalette._(this._colors);
   final Uint32List _colors;
+
+  /// Number of entries in this palette.
   int get length => _colors.length;
+
+  /// Returns the normalized ARGB color at [index].
   int operator [](int index) => _colors[index];
 }
 
 /// Compact 1-bit cell occupancy (128 × uint32 = 512 B) + 4×4×4 coarse
 /// sub-block occupancy (2 × uint32 = 8 B) for hierarchical empty-space skipping.
 final class VoxelChunkOccupancy {
+  /// Creates an occupancy bitmask pair from [cells] and [coarse4].
   const VoxelChunkOccupancy(this.cells, this.coarse4);
 
   /// 4096 bits indexed by `VoxelLocalIndex.raw`.
@@ -68,10 +97,18 @@ final class VoxelChunkOccupancy {
   final Uint32List coarse4;
 }
 
+/// Read-only interface over a single `16 × 16 × 16` voxel chunk.
 abstract interface class VoxelChunkReader {
+  /// Returns the packed color or block value at chunk-local [index], or `0` if empty.
   int get(int index);
+
+  /// Whether every cell in this chunk is non-zero.
   bool get isFullySolid;
+
+  /// Lazy occupancy bitmasks for partial chunks, or `null` when empty or fully solid.
   VoxelChunkOccupancy? get occupancy;
+
+  /// Invokes [visit] for each occupied cell in this chunk.
   void forEachOccupied(void Function(int index, int color) visit);
 }
 
@@ -86,7 +123,12 @@ final class VoxelChunk implements VoxelChunkReader {
   Uint16List? _uses;
   final _freePalette = <int>[];
   int? _uniform;
-  int count = 0, revision = 0;
+
+  /// Number of occupied non-zero cells in this chunk.
+  int count = 0;
+
+  /// Monotonically increasing mutation counter for this chunk.
+  int revision = 0;
   VoxelChunkOccupancy? _occupancy;
   Uint8List? _coarse4Counts;
 
@@ -128,6 +170,7 @@ final class VoxelChunk implements VoxelChunkReader {
     return _occupancy = VoxelChunkOccupancy(cells, coarse4);
   }
 
+  /// Creates an empty mutable voxel chunk.
   VoxelChunk();
 
   /// Builds compact chunk storage directly from 4096 block ID bytes (`0..255`)
@@ -243,6 +286,7 @@ final class VoxelChunk implements VoxelChunkReader {
       ..count = count;
   }
 
+  /// Encodes this chunk into little-endian compiled-asset bytes.
   Uint8List compiledBytes() {
     final mode = storageMode;
     if (mode == VoxelStorageMode.direct || count == 0) {
@@ -329,12 +373,14 @@ final class VoxelChunk implements VoxelChunkReader {
     _freePalette.addAll(source._freePalette);
   }
 
+  /// Creates a chunk uniformly filled with [color].
   VoxelChunk.uniform(int color) {
     _sparse = null;
     _uniform = color;
     count = color == 0 ? 0 : voxelChunkVolume;
   }
 
+  /// Current internal storage representation of this chunk.
   VoxelStorageMode get storageMode => count == 0
       ? VoxelStorageMode.empty
       : _uniform != null
@@ -369,6 +415,7 @@ final class VoxelChunk implements VoxelChunkReader {
     return _palette![_indices![index]];
   }
 
+  /// Sets chunk-local cell [index] to [color], returning `true` if the value changed.
   bool set(int index, int color) {
     final previous = get(index);
     if (previous == color) return false;
@@ -653,6 +700,7 @@ final class VoxelChunk implements VoxelChunkReader {
     }
   }
 
+  /// Lazily iterates over all occupied `(index, color)` pairs in this chunk.
   Iterable<({int index, int color})> get entries sync* {
     final sparse = _sparse;
     if (sparse != null) {

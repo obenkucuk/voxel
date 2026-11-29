@@ -8,6 +8,7 @@ typedef EditsByDimension = Map<int, Map<ChunkPos, Map<int, int>>>;
 /// Little-endian binary serialization for procedural world edit deltas (`magic`,
 /// `version`, `seed`, and per-dimension chunk cell overrides).
 class EditDeltaCodec {
+  /// Creates a codec with the given format header parameters.
   const EditDeltaCodec({
     required this.magic,
     required this.version,
@@ -15,9 +16,16 @@ class EditDeltaCodec {
     this.legacySingleDimensionVersion,
   });
 
+  /// Four-byte little-endian file magic identifier.
   final int magic;
+
+  /// Current binary format version written by [encode].
   final int version;
+
+  /// Number of dimensions encoded in each payload.
   final int dimensions;
+
+  /// Optional legacy version number decoded as a single-dimension payload.
   final int? legacySingleDimensionVersion;
 
   static const int _headerBytes = 4 + 4 + 8;

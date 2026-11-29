@@ -4,10 +4,12 @@ import '../core/voxel_model.dart';
 
 export 'parallel_ordered_raycaster.dart';
 
+/// Hit result pairing the intersected voxel [cell] with its entered face [normal].
 typedef VoxelHit = ({VoxelCell cell, VoxelCell normal});
 
 /// Whether a ray visits cells touched only at an edge or corner.
 enum VoxelRayBoundaryPolicy {
+  /// Advances strictly into cell interiors, skipping grazing edge or corner touches.
   interiorOnly,
 
   /// On simultaneous crossings, visit Z, then Y, then X before the diagonal.

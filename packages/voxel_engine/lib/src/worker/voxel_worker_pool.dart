@@ -7,6 +7,7 @@ import 'package:squadron/squadron.dart';
 import '../codec/voxel_compiled_codec.dart';
 import '../core/voxel_preparation_profile.dart';
 import '../meshing/voxel_mesher.dart';
+import '../core/voxel_mask_grid.dart';
 import '../core/voxel_model.dart';
 import 'voxel_worker.dart';
 import 'voxel_worker_buffers.dart';
@@ -87,6 +88,7 @@ class VoxelWorkerPool {
     ];
   }
 
+  /// Number of single-worker Squadron shards managed by this pool.
   final int workerCount;
   final bool _strictPinning;
   late final List<_Pool> _shards;
@@ -100,11 +102,13 @@ class VoxelWorkerPool {
   bool _ready = false, _disposed = false;
   int _nextSession = 0;
 
+  /// Whether all worker shards are warmed up and the pool has not been disposed.
   bool get isReady => _ready && !_disposed;
 
   int get _poolSize => _shards.fold(0, (n, s) => n + s.size);
   int get _poolPendingWorkload => _shards.fold(0, (n, s) => n + s.pendingWorkload);
 
+  /// Starts and warms up all worker shards before exposing the pool for use.
   Future<void> start() {
     if (_disposed) return Future.error(StateError('Voxel pool is closed.'));
     return _starting ??= _start();
@@ -210,6 +214,8 @@ class VoxelWorkerPool {
     return best;
   }
 
+  /// Schedules a meshing [input] for [session] and returns both the cancellable
+  /// [ValueTask] and a `settled` future that completes after worker execution.
   ({ValueTask<VoxelWorkerResult> task, Future<void> settled}) scheduleMeshTracked(int session, VoxelWorkerInput input) {
     _checkReady();
     return _selectMeshShard(input.job.region).scheduleTracked((worker) {
@@ -222,11 +228,14 @@ class VoxelWorkerPool {
     });
   }
 
+  /// Schedules a cancellable meshing [input] for [session] on its target shard.
   ValueTask<VoxelWorkerResult> scheduleMesh(int session, VoxelWorkerInput input) =>
       scheduleMeshTracked(session, input).task;
 
+  /// Meshes [input] for [session] on a background worker and awaits the result.
   Future<VoxelWorkerResult> mesh(int session, VoxelWorkerInput input) => scheduleMesh(session, input).value;
 
+  /// Decodes raw voxel asset [bytes] into a [VoxelModel] on the least-loaded shard.
   Future<VoxelModel> decode(Uint8List bytes, {String? sourceSha256}) {
     _checkReady();
     final payload = packBytes(bytes);
@@ -242,6 +251,8 @@ class VoxelWorkerPool {
     );
   }
 
+  /// Decodes a compiled `.vxc.gzip` asset [bytes] and its optional metadata on
+  /// the least-loaded shard.
   Future<DecodedCompiledVoxel> decodeCompiled(Uint8List bytes, {String? sourceSha256}) {
     _checkReady();
     final payload = packBytes(bytes);
@@ -265,7 +276,7 @@ class VoxelWorkerPool {
   /// Callers can cancel the returned [ValueTask] if a newer scan supersedes it.
   ValueTask<VisibilityScanResult> scheduleScanVisibility({
     required VoxelModel model,
-    VoxelModel? overlay,
+    VoxelGridReader? overlay,
     required int resolution,
     required double ox,
     required double oy,
@@ -308,7 +319,7 @@ class VoxelWorkerPool {
   /// using per-worker delta chunk caching and zero-copy typed-list unpacking.
   Future<VisibilityScanResult> scanVisibility({
     required VoxelModel model,
-    VoxelModel? overlay,
+    VoxelGridReader? overlay,
     required int resolution,
     required double ox,
     required double oy,
@@ -340,6 +351,8 @@ class VoxelWorkerPool {
     uz: uz,
   ).value;
 
+  /// Releases session [id] once its [drained] work finishes and clears its
+  /// cached state from every worker thread.
   Future<void> releaseSession(int id, Future<void> drained) {
     _sessions.remove(id);
     late final Future<void> release;
@@ -353,12 +366,14 @@ class VoxelWorkerPool {
     return release;
   }
 
+  /// Waits until all in-progress session release operations have completed.
   Future<void> drainReleasedSessions() async {
     while (_releasing.isNotEmpty) {
       await Future.wait(_releasing.toList());
     }
   }
 
+  /// Current pool readiness, worker, session, and queue telemetry counters.
   Map<String, Object> get measurementStats => {
     'poolReady': _ready && !_disposed,
     'poolWorkerCount': _disposed ? 0 : _poolSize,
@@ -368,6 +383,7 @@ class VoxelWorkerPool {
     'poolQueuedJobs': _poolPendingWorkload,
   };
 
+  /// Queries each worker thread for its internal cache and session status counts.
   Future<List<Map<String, int>>> inspectWorkers() async {
     _checkReady();
     return Future.wait([
@@ -375,6 +391,7 @@ class VoxelWorkerPool {
     ]);
   }
 
+  /// Disposes all active sessions, cancels queued tasks, and terminates workers.
   void dispose() {
     if (_disposed) return;
     _disposed = true;
@@ -491,6 +508,42 @@ class _ScanModelMirror {
   }
 }
 
+final class _ScanOverlayMirror {
+  final _modelMirror = _ScanModelMirror();
+  VoxelMaskGrid? _lastMask;
+
+  void reset() {
+    _modelMirror.reset();
+    _lastMask = null;
+  }
+
+  List<Object>? encodeOverlay(VoxelGridReader? overlay) {
+    if (overlay == null) {
+      reset();
+      return null;
+    }
+    if (overlay is VoxelMaskGrid) {
+      _modelMirror.reset();
+      if (identical(_lastMask, overlay)) {
+        return const [0];
+      }
+      _lastMask = overlay;
+      final chunks = <List<Object>>[];
+      for (final chunk in overlay.chunks) {
+        final bits = chunk.bits;
+        final bytes = Uint8List.view(bits.buffer, bits.offsetInBytes, bits.lengthInBytes);
+        chunks.add([chunk.cx, chunk.cy, chunk.cz, packBytes(bytes), chunk.subMask[0], chunk.subMask[1]]);
+      }
+      return [1, overlay.width, overlay.height, overlay.depth, chunks];
+    }
+    if (overlay is VoxelModel) {
+      _lastMask = null;
+      return _modelMirror.encodeDelta(overlay);
+    }
+    throw UnsupportedError('Unsupported visibility scan overlay type: ${overlay.runtimeType}');
+  }
+}
+
 class _Worker extends Worker {
   _Worker(this.id, ExceptionManager exceptions) : super(voxelWorkerEntry, exceptionManager: exceptions);
   final int id;
@@ -498,14 +551,14 @@ class _Worker extends Worker {
   final _transfers = <int, ({int bytes, int copied, int hits})>{};
   final _submitMicros = <int, int>{}, _replyMicros = <int, int>{};
   final _scanModelMirror = _ScanModelMirror();
-  final _scanOverlayMirror = _ScanModelMirror();
+  final _scanOverlayMirror = _ScanOverlayMirror();
 
   @override
   List<Object?>? getStartArgs() => null;
 
   Future<VisibilityScanResult> scanVisibility({
     required VoxelModel model,
-    VoxelModel? overlay,
+    VoxelGridReader? overlay,
     required int resolution,
     required double ox,
     required double oy,
@@ -523,8 +576,7 @@ class _Worker extends Worker {
     final modelRevision = model.revision;
     final chunkCount = model.chunkCount;
     final modelPayload = _scanModelMirror.encodeDelta(model);
-    final overlayPayload = overlay == null ? null : _scanOverlayMirror.encodeDelta(overlay);
-    if (overlay == null) _scanOverlayMirror.reset();
+    final overlayPayload = _scanOverlayMirror.encodeOverlay(overlay);
     try {
       final reply = await send(
         VoxelWorkerCommand.visibilityScan,

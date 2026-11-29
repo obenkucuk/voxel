@@ -4,6 +4,7 @@ import 'package:archive/archive.dart';
 
 import '../core/voxel_model.dart';
 
+/// Decoded compiled voxel asset containing the [VoxelModel], source digest, and optional metadata.
 typedef DecodedCompiledVoxel = ({VoxelModel model, String sourceSha256, Uint8List? metadata});
 
 /// VXC1 v2/v3: fixed little-endian fields, source SHA-256, ordered chunks, and
@@ -16,6 +17,7 @@ abstract final class VoxelCompiledCodec {
   static const _v2HeaderSize = 68;
   static const _v3HeaderSize = 72;
 
+  /// Encodes [model] in [insertionOrder] with [sourceSha256] and optional [metadata].
   static Uint8List encode(
     VoxelModel model, {
     required List<ChunkKey> insertionOrder,
@@ -77,18 +79,22 @@ abstract final class VoxelCompiledCodec {
     return out.takeBytes();
   }
 
+  /// Decodes a gzip-compressed compiled asset into a [VoxelModel].
   static VoxelModel decodeGzip(Uint8List bytes, {String? expectedSourceSha256}) =>
       decodeGzipWithMetadata(bytes, expectedSourceSha256: expectedSourceSha256).model;
 
+  /// Decodes an uncompressed compiled asset into a [VoxelModel].
   static VoxelModel decode(Uint8List bytes, {String? expectedSourceSha256}) =>
       decodeWithMetadata(bytes, expectedSourceSha256: expectedSourceSha256).model;
 
+  /// Decodes a gzip-compressed compiled asset along with its source digest and metadata.
   static DecodedCompiledVoxel decodeGzipWithMetadata(Uint8List bytes, {String? expectedSourceSha256}) =>
       decodeWithMetadata(
         const GZipDecoder().decodeBytes(bytes, verify: true, throwOnError: true),
         expectedSourceSha256: expectedSourceSha256,
       );
 
+  /// Decodes an uncompressed compiled asset along with its source digest and metadata.
   static DecodedCompiledVoxel decodeWithMetadata(Uint8List bytes, {String? expectedSourceSha256}) {
     if (bytes.length < _v2HeaderSize) {
       throw const FormatException('Short compiled asset');

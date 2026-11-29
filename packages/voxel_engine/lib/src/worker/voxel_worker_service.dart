@@ -84,15 +84,35 @@ class VoxelWorkerService implements WorkerService {
     return state;
   }
 
-  List<Object> _visibilityScan(List<Object?> args) {
-    final model = _scanModel = _applyScanModelDelta(args[0] as List, _scanModel);
-    final overlayPayload = args[1] as List?;
-    if (overlayPayload == null) {
-      _scanOverlay = null;
-    } else {
-      _scanOverlay = _applyScanModelDelta(overlayPayload, _scanOverlay);
+  _ScanModelState? _applyScanOverlay(List<Object?>? payload, _ScanModelState? current) {
+    if (payload == null) return null;
+    final tag = payload[0];
+    if (tag is bool) {
+      return _applyScanModelDelta(payload, current);
     }
-    final overlay = _scanOverlay;
+    final mode = _integer(tag);
+    if (mode == 0) return current;
+    final width = _integer(payload[1]);
+    final height = _integer(payload[2]);
+    final depth = _integer(payload[3]);
+    final chunks = payload[4] as List<Object?>;
+    final state = _ScanModelState(width: width, height: height, depth: depth);
+    for (final rawRow in chunks) {
+      final row = rawRow as List<Object?>;
+      final bytes = unpackBytes(row[3] as Object);
+      final aligned = (bytes.offsetInBytes & 3) == 0 ? bytes : Uint8List.fromList(bytes);
+      final bits = aligned.buffer.asUint32List(aligned.offsetInBytes, aligned.lengthInBytes >> 2);
+      final subMask = Uint32List(2)
+        ..[0] = _integer(row[4])
+        ..[1] = _integer(row[5]);
+      state.setChunk(_integer(row[0]), _integer(row[1]), _integer(row[2]), _ScanMaskChunk(bits, subMask));
+    }
+    return state;
+  }
+
+  List<Object> _visibilityScan(List<Object?> args) {
+    final model = _scanModel = _applyScanModelDelta(args[0] as List<Object?>, _scanModel);
+    final overlay = _scanOverlay = _applyScanOverlay(args[1] as List<Object?>?, _scanOverlay);
     final resolution = _integer(args[2]);
     final ox = (args[3] as num).toDouble();
     final oy = (args[4] as num).toDouble();
@@ -266,9 +286,53 @@ final class _MeshSession {
   int jobs = 0, decodeMicros = 0, meshMicros = 0, packMicros = 0;
 }
 
+final class _ScanMaskChunk implements VoxelChunkReader {
+  _ScanMaskChunk(this.bits, this.subMask)
+    : _occupancy = VoxelChunkOccupancy(bits, subMask),
+      _fullySolid = _isAllOnes(bits);
+
+  static bool _isAllOnes(Uint32List bits) {
+    for (var i = 0; i < 128; i++) {
+      if (bits[i] != 0xFFFFFFFF) return false;
+    }
+    return true;
+  }
+
+  final Uint32List bits;
+  final Uint32List subMask;
+  final VoxelChunkOccupancy _occupancy;
+  final bool _fullySolid;
+
+  @override
+  bool get isFullySolid => _fullySolid;
+
+  @override
+  VoxelChunkOccupancy get occupancy => _occupancy;
+
+  @override
+  @pragma('vm:prefer-inline')
+  @pragma('dart2js:tryInline')
+  @pragma('wasm:prefer-inline')
+  int get(int index) => (bits[index >> 5] & (1 << (index & 31))) != 0 ? 1 : 0;
+
+  @override
+  void forEachOccupied(void Function(int index, int color) visit) {
+    for (var w = 0; w < 128; w++) {
+      var word = bits[w];
+      if (word == 0) continue;
+      final base = w << 5;
+      while (word != 0) {
+        final lsb = word & -word;
+        visit(base + (lsb.bitLength - 1), 1);
+        word ^= lsb;
+      }
+    }
+  }
+}
+
 final class _ScanModelState implements VoxelGridReader {
   _ScanModelState({required this.width, required this.height, required this.depth})
-    : _chunks = BoundedChunkTable<VoxelChunkSnapshot>(width: width, height: height, depth: depth, maxFlatChunks: 65536);
+    : _chunks = BoundedChunkTable<VoxelChunkReader>(width: width, height: height, depth: depth, maxFlatChunks: 65536);
 
   @override
   int get minX => 0;
@@ -295,13 +359,13 @@ final class _ScanModelState implements VoxelGridReader {
   @override
   final int depth;
 
-  final BoundedChunkTable<VoxelChunkSnapshot> _chunks;
+  final BoundedChunkTable<VoxelChunkReader> _chunks;
   bool _boundsDirty = true;
   ({int minX, int minY, int minZ, int maxX, int maxY, int maxZ})? _cachedBounds;
 
-  void setChunk(int cx, int cy, int cz, VoxelChunkSnapshot snapshot) {
+  void setChunk(int cx, int cy, int cz, VoxelChunkReader chunk) {
     _boundsDirty = true;
-    _chunks.setAt(cx, cy, cz, snapshot);
+    _chunks.setAt(cx, cy, cz, chunk);
   }
 
   void removeChunk(int cx, int cy, int cz) {

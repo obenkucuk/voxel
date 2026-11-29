@@ -72,4 +72,49 @@ void main() {
     expect(view.chunkCount, 0);
     expect(view.pooledBufferCount, 0);
   });
+
+  test('single-layer edit only rebuilds the dirty layer and skips identical re-applies', () {
+    final table = VoxelBlockTable([
+      const VoxelBlockDef(shape: VoxelShapeKind.cube, solid: false, opaque: false, r: 0, g: 0, b: 0, a: 0), // 0 air
+      const VoxelBlockDef(shape: VoxelShapeKind.cube, solid: true, opaque: true, r: 0.6, g: 0.6, b: 0.6), // 1 stone
+      const VoxelBlockDef(shape: VoxelShapeKind.cross, solid: false, opaque: false, r: 0.2, g: 0.8, b: 0.2), // 2 plant
+      const VoxelBlockDef(
+        shape: VoxelShapeKind.liquid,
+        solid: false,
+        opaque: false,
+        r: 0.1,
+        g: 0.4,
+        b: 0.9,
+        a: 0.6,
+        liquidKind: 0,
+      ), // 3 water
+    ]);
+    final mesher = table.mesher(lighting: false);
+    final vol = Uint8List(ChunkSize.volume);
+    vol[ChunkSize.index(2, 5, 3)] = 1;
+    vol[ChunkSize.index(8, 5, 8)] = 2;
+    vol[ChunkSize.index(12, 5, 12)] = 3;
+
+    final view = VoxelChunkView(regionChunks: 2);
+    addTearDown(view.dispose);
+
+    final initial = mesher.buildPacked(0, 0, [vol, ...ChunkMesher.noNeighbours]);
+    view.apply((x: 0, z: 0), initial);
+    view.rebuild((x: 0, z: 0), budgetUsec: 100000);
+    // Solid, cutout, and liquid layers built (3 layers).
+    expect(view.lastRebuiltLayerCount, 3);
+
+    // Re-applying identical chunk produces 0 pending dirty regions.
+    view.apply((x: 0, z: 0), initial);
+    expect(view.pendingRegions, 0);
+
+    // Edit only a solid block -> only the solid layer (1 layer) should rebuild!
+    vol[ChunkSize.index(3, 5, 3)] = 1;
+    final edited = mesher.buildPacked(0, 0, [vol, ...ChunkMesher.noNeighbours]);
+    view.apply((x: 0, z: 0), edited);
+    expect(view.pendingRegions, 1);
+    view.rebuild((x: 0, z: 0), budgetUsec: 100000);
+    expect(view.lastRebuiltLayerCount, 1);
+    expect(view.totalQuadCount, edited.solidQuadCount + edited.cutoutQuadCount + edited.liquidQuadCount);
+  });
 }

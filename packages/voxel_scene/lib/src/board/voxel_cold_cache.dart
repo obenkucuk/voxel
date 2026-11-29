@@ -10,8 +10,10 @@ import 'voxel_renderer_config.dart';
 /// Only unneeded resident meshes live here; active receivers/casters cannot be
 /// evicted to make room for an unrelated background region.
 final class VoxelColdCache {
+  /// Creates a cold cache with the given renderer [config].
   VoxelColdCache({required this.config});
 
+  /// The renderer configuration controlling cache budgets and grace windows.
   final VoxelRendererConfig config;
   final LinkedHashMap<int, VoxelRegion> _cold = LinkedHashMap();
   final LinkedHashMap<int, VoxelRegion> _smallCold = LinkedHashMap();
@@ -20,11 +22,19 @@ final class VoxelColdCache {
   int _evictions = 0;
   Timer? _expiry;
 
+  /// The total number of resident regions currently held in the cold cache.
   int get totalRegions => _cold.length + _smallCold.length;
+
+  /// The number of small resident regions held in the small-mesh LRU bucket.
   int get smallRegions => _smallCold.length;
+
+  /// The total GPU bytes occupied by regions in the small-mesh LRU bucket.
   int get smallBytes => _smallColdBytes;
+
+  /// The cumulative number of cold regions evicted.
   int get evictions => _evictions;
 
+  /// Returns the total GPU bytes across all regions in the cold cache.
   int totalBytes() {
     var total = _smallColdBytes;
     for (final region in _cold.values) {
@@ -96,6 +106,7 @@ final class VoxelColdCache {
     }
   }
 
+  /// Cancels any pending expiry timer and clears all tracked cold regions.
   void clear() {
     _expiry?.cancel();
     _expiry = null;
@@ -104,5 +115,6 @@ final class VoxelColdCache {
     _smallColdBytes = 0;
   }
 
+  /// Disposes timers and clears all tracked cold regions.
   void dispose() => clear();
 }

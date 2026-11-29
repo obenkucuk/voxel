@@ -2,17 +2,28 @@ import 'dart:collection';
 
 /// Generic O(1) LRU cache with entry-count and optional byte-budget eviction.
 final class LruCache<K, V> {
+  /// Creates an LRU cache bounded by [maxEntries] and optionally [maxBytes].
   LruCache({required this.maxEntries, this.maxBytes, this.sizeOf})
     : assert(maxBytes == null || sizeOf != null, 'sizeOf is required when maxBytes is set');
 
+  /// Maximum number of cached entries retained before evicting the oldest.
   final int maxEntries;
+
+  /// Optional maximum total byte budget across cached entries.
   final int? maxBytes;
+
+  /// Optional byte-size estimator for each cached value, required when [maxBytes] is set.
   final int Function(V value)? sizeOf;
   final LinkedHashMap<K, V> _entries = LinkedHashMap();
   int _bytes = 0;
 
+  /// Number of entries currently stored in the cache.
   int get length => _entries.length;
+
+  /// Whether the cache contains no entries.
   bool get isEmpty => _entries.isEmpty;
+
+  /// Total tracked byte size of all cached entries.
   int get bytes => _bytes;
 
   /// Removes and returns the entry for [key], updating tracked byte usage.
@@ -54,6 +65,7 @@ final class LruCache<K, V> {
     }
   }
 
+  /// Removes all entries from the cache and resets tracked byte usage.
   void clear() {
     _entries.clear();
     _bytes = 0;

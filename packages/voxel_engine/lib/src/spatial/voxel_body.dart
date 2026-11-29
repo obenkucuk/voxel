@@ -37,9 +37,16 @@ class VoxelBody {
   /// Linear velocity in cells per second.
   Vector3 velocity = Vector3.zero();
 
+  /// Whether the body is currently resting on a solid surface below.
   bool onFloor = false;
+
+  /// Whether any fluid probe on this body is submerged in liquid.
   bool inLiquid = false;
+
+  /// Whether the head probe is submerged in liquid.
   bool headInLiquid = false;
+
+  /// Whether horizontal motion was blocked by a wall during the last [move].
   bool hitWall = false;
 
   /// True when standing on a floor while in shallow liquid.
@@ -51,7 +58,10 @@ class VoxelBody {
   /// Liquid kind at the head probe (`position.y + height - 0.15`), or [VoxelBlockDef.noLiquid].
   int headLiquid = VoxelBlockDef.noLiquid;
 
+  /// World block query interface bound via [setup].
   late VoxelQuery query;
+
+  /// Whether collision resolution is bypassed during [move].
   bool noclip = false;
 
   /// When true, fences collide at [fenceBarrierHeight] (`1.5` cells tall).

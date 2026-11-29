@@ -21,6 +21,7 @@ import 'voxel_upload_queue.dart';
 /// Retained scene nodes keep Flutter rebuilds independent of world size.
 /// Storage chunks (16³), mesh regions (32³), and LOD are separate decisions.
 final class VoxelRenderer {
+  /// Creates a retained voxel renderer for [model] backed by [worker].
   VoxelRenderer({
     required this.model,
     required this.worker,
@@ -56,27 +57,59 @@ final class VoxelRenderer {
     _dispatcher.initPreparation(_regions.length, parallelPreparation: parallelPreparation);
   }
 
+  /// Default resident mesh memory budget in bytes for native platforms.
   static const highMeshBudgetBytes = 64 * 1024 * 1024;
+
+  /// Default resident mesh memory budget in bytes for constrained platforms.
   static const lowMeshBudgetBytes = 32 * 1024 * 1024;
 
   /// Platform-aware resident mesh memory ceiling (32 MiB on Web, 64 MiB on native).
   static int get meshBudgetBytes => VoxelRendererConfig.defaults.meshBudgetBytes;
+
+  /// Default maximum number of ready and in-flight meshes in steady state.
   static const maxReadyMeshes = 4;
+
+  /// Default maximum number of ready and in-flight meshes during preparation.
   static const maxPreparationMeshes = 16;
+
+  /// Default maximum total bytes of meshes queued for GPU upload.
   static const readyMeshBudgetBytes = 8 * 1024 * 1024;
+
+  /// Default per-frame CPU time budget for GPU uploads, in microseconds.
   static const uploadBudgetMicros = 2500;
   static const _supportedDetailSteps = [1, 2, 4, 8, 16, 32];
 
+  /// The voxel model being rendered.
   final VoxelModel model;
+
+  /// The geometry factory used to allocate and release voxel GPU batches.
   final VoxelGeometry geometry;
+
+  /// The palette mapping voxel material IDs to packed render colors.
   final Map<int, int> renderColors;
+
+  /// The background worker isolate that builds region meshes.
   final VoxelWorker worker;
+
+  /// Whether initial preparation may dispatch two worker jobs concurrently.
   final bool parallelPreparation;
+
+  /// Minimum interval between consecutive dispatches for recently edited regions.
   final Duration editCoalesceInterval;
+
+  /// Budget, cache, and frame-slicing configuration for this renderer.
   final VoxelRendererConfig config;
+
+  /// Callback invoked when meshing or budget admission encounters a fatal error.
   final void Function(Object error) onError;
+
+  /// Callback invoked when new rendering or upload work needs a frame tick.
   final void Function() onWorkAvailable;
+
+  /// Root scene graph node containing all resident region meshes.
   final root = Node();
+
+  /// Shared PBR material applied to all voxel mesh primitives.
   final PreprocessedMaterial material;
 
   final _profile = VoxelRendererProfile();
@@ -89,8 +122,12 @@ final class VoxelRenderer {
   late final VoxelMeshDispatcher _dispatcher;
 
   VoxelBlockShape _shape;
+
+  /// The current block pitch and corner-bevel shape.
   VoxelBlockShape get shape => _shape;
   bool _roundingShading;
+
+  /// Whether rounded-surface normal shading is enabled in [material].
   bool get roundingShading => _roundingShading;
   int _dirtyNeededCount = 0;
 
@@ -109,8 +146,11 @@ final class VoxelRenderer {
   double? _lastOrthoDepthScale, _lastOrthoDepthOffset;
 
   bool get _lodSettled => !_dispatcher.busy && _uploads.isEmpty && _queue.isEmpty;
+
+  /// The number of active 32³ render regions currently tracked.
   int get regionCount => _regions.length;
 
+  /// Enables or disables rounded-surface normal shading in [material].
   void setRoundingShading(bool value) {
     if (_roundingShading == value) return;
     _roundingShading = value;
@@ -118,6 +158,7 @@ final class VoxelRenderer {
     onWorkAvailable();
   }
 
+  /// Snapshot of rendering, memory, LOD, and preparation telemetry counters.
   Map<String, Object?> get measurementStats => {
     ..._profile.toStatsMap(),
     'regions': _regions.length,
@@ -152,6 +193,7 @@ final class VoxelRenderer {
     'blockCount': model.blockCount,
   };
 
+  /// Whether all needed regions are up to date with no pending jobs or uploads.
   bool get isIdle =>
       _lastEye != null &&
       _refreshIn > 0 &&
@@ -261,6 +303,7 @@ final class VoxelRenderer {
     return false;
   }
 
+  /// Marks regions affected by [change] dirty and syncs added or removed regions.
   void invalidate(VoxelChange change) {
     if (_disposed) return;
     // An edit can remove the expensive geometry that caused a failed probe.
@@ -394,6 +437,8 @@ final class VoxelRenderer {
       ..shadowCastingMode = ShadowCastingMode.on;
   }
 
+  /// Advances visibility, LOD selection, GPU uploads, and worker dispatch for
+  /// one frame.
   void tick(Camera camera, Size viewport, double dt, vm.Vector3 lightTravel) {
     if (_disposed || _failed) return;
     geometry.advanceFrame();
@@ -635,6 +680,7 @@ final class VoxelRenderer {
     );
   }
 
+  /// Disposes the renderer, worker, caches, and all resident GPU buffers.
   void dispose() {
     _disposed = true;
     _coldCache.dispose();

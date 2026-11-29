@@ -34,12 +34,22 @@ final class SharedVoxelTemplates {
 
   static SharedVoxelTemplates? _cached;
 
+  /// Uploads and caches the shared voxel template buffers on first use.
   static SharedVoxelTemplates resolve() => _cached ??= _upload();
 
+  /// Vertex buffer view for the rounded-box template mesh.
   final scene_gpu.BufferView roundedVertices;
+
+  /// Index buffer view for the rounded-box template mesh.
   final scene_gpu.BufferView roundedIndices;
+
+  /// Float32 corner-code vertex buffer view for unit face quads.
   final scene_gpu.BufferView quadVertices;
+
+  /// Uint32 corner-index vertex buffer view for instanced terrain quads.
   final scene_gpu.BufferView quadCornerUint32;
+
+  /// Index buffer view for unit face quads.
   final scene_gpu.BufferView quadIndices;
 
   static final _quad = Float32List.fromList([0, 1, 2, 3]);
@@ -113,15 +123,20 @@ final class SharedVoxelTemplates {
 
 /// Quarantined pool of dynamic per-region instance record buffers.
 final class VoxelGpuRecordStore {
+  /// Creates a record store backed by [pool] or a default 16 MiB GPU buffer pool.
   VoxelGpuRecordStore({QuarantinedBufferPool<scene_gpu.DeviceBuffer>? pool})
     : _pool = pool ?? createVoxelGpuBufferPool(maxPooledBytes: 16 * 1024 * 1024);
 
   final QuarantinedBufferPool<scene_gpu.DeviceBuffer> _pool;
 
+  /// Advances the pool frame counter so quarantined buffers can be reused.
   void advanceFrame() => _pool.advanceFrame();
 
+  /// Evicts idle pooled buffers until total ready bytes are at most [maxBytes].
   void trim({int maxBytes = 4 * 1024 * 1024}) => _pool.trimReady(maxBytes: maxBytes);
 
+  /// Uploads [part] instance records and returns the bound vertex/index views
+  /// and buffer lease.
   ({
     List<scene_gpu.BufferView> vertexStreams,
     int vertexCount,
@@ -150,6 +165,7 @@ final class VoxelGpuRecordStore {
     );
   }
 
+  /// Returns [lease] to the quarantine pool if non-null.
   void release(PooledBufferLease<scene_gpu.DeviceBuffer>? lease) {
     if (lease != null) _pool.release(lease);
   }

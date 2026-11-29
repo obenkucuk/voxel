@@ -9,22 +9,40 @@ import '../core/chunk_size.dart';
 /// for tools/tests inspecting unpacked float arrays; GPU rendering consumes the
 /// compact 12-byte [Uint32List] quad buffers directly.
 class MeshSurface {
+  /// Creates an unpacked triangle surface from vertex attribute arrays and
+  /// triangle [indices].
   MeshSurface(this.positions, this.normals, this.colors, this.light, this.indices);
 
+  /// Packed `(x, y, z)` vertex positions (3 floats per vertex).
   final Float32List positions;
+
+  /// Packed `(nx, ny, nz)` vertex normals (3 floats per vertex).
   final Float32List normals;
+
+  /// Packed linear `(r, g, b, a)` vertex colors (4 floats per vertex).
   final Float32List colors;
+
+  /// Packed `(skyLight, blockLight)` normalized light pairs (2 floats per vertex).
   final Float32List light;
+
+  /// Triangle vertex indices (6 indices per quad).
   final Int32List indices;
 
+  /// Total number of vertices in this surface.
   int get vertexCount => positions.length ~/ 3;
+
+  /// Total number of quad faces in this surface.
   int get faceCount => indices.length ~/ 6;
+
+  /// Whether this surface contains no vertices.
   bool get isEmpty => positions.isEmpty;
 }
 
 /// Legacy unpacked mesh output produced by `ChunkMesher.build` /
 /// [TerrainChunkMesh.toChunkMeshResult].
 class ChunkMeshResult {
+  /// Creates an unpacked chunk mesh result with four render passes and light
+  /// volumes.
   ChunkMeshResult(
     this.solid,
     this.liquid,
@@ -36,15 +54,31 @@ class ChunkMeshResult {
     this.ms = 0.0,
   });
 
+  /// Opaque and sub-box lit surface geometry.
   final MeshSurface solid;
+
+  /// Translucent and liquid surface geometry.
   final MeshSurface liquid;
+
+  /// Double-sided foliage cutout surface geometry.
   final MeshSurface cutout;
+
+  /// Unlit self-emissive surface geometry.
   final MeshSurface glow;
+
+  /// Chunk sky light volume (`32768` bytes, `0..15`).
   final Uint8List sky;
+
+  /// Chunk block light volume (`32768` bytes, `0..15`).
   final Uint8List block;
+
+  /// Number of vertices with non-maximal ambient occlusion (`ao < 3`).
   final int aoVerts;
+
+  /// Elapsed meshing time in milliseconds.
   final double ms;
 
+  /// Total number of quad faces across all four passes.
   int get faces => solid.faceCount + liquid.faceCount + cutout.faceCount + glow.faceCount;
 }
 
@@ -54,6 +88,8 @@ class ChunkMeshResult {
 /// Each quad is 3 `uint32` words matching [TerrainQuadRecord] and
 /// `terrain_instanced.vert`.
 final class TerrainChunkMesh implements ChunkMeshResult {
+  /// Creates a packed terrain chunk mesh with quad buffers, light volumes,
+  /// per-section visibility masks, and vertical bounds.
   TerrainChunkMesh(
     this.solidQuads,
     this.liquidQuads,
@@ -109,16 +145,26 @@ final class TerrainChunkMesh implements ChunkMeshResult {
   /// one per `16³` vertical section (`sy = 0..7`).
   final Uint16List sectionVisibility;
 
+  /// Minimum Y coordinate among all quads in this chunk.
   final double minY;
+
+  /// Maximum Y coordinate among all quads in this chunk.
   final double maxY;
   @override
   final int aoVerts;
   @override
   final double ms;
 
+  /// Number of packed quads in [solidQuads].
   int get solidQuadCount => solidQuads.length ~/ 3;
+
+  /// Number of packed quads in [liquidQuads].
   int get liquidQuadCount => liquidQuads.length ~/ 3;
+
+  /// Number of packed quads in [cutoutQuads].
   int get cutoutQuadCount => cutoutQuads.length ~/ 3;
+
+  /// Number of packed quads in [glowQuads].
   int get glowQuadCount => glowQuads.length ~/ 3;
   @override
   int get faces => solidQuadCount + liquidQuadCount + cutoutQuadCount + glowQuadCount;
@@ -130,6 +176,8 @@ final class TerrainChunkMesh implements ChunkMeshResult {
 
 /// Decoded corner & attribute data for one 12-byte terrain quad record.
 final class DecodedTerrainQuad {
+  /// Creates a decoded terrain quad with vertex attributes, lighting, and
+  /// triangle winding indices.
   const DecodedTerrainQuad({
     required this.positions,
     required this.normal,
@@ -169,13 +217,25 @@ final class DecodedTerrainQuad {
 /// Bit-exact encoder, region-shifter, and CPU reference decoder for the
 /// 96-bit (`3 × uint32`) terrain instanced quad format.
 abstract final class TerrainQuadRecord {
+  /// Number of `uint32` words per packed quad record.
   static const int wordCount = 3;
+
+  /// Byte stride per packed quad record (`wordCount * 4`).
   static const int byteStride = 12;
 
+  /// Word 0 bit flag selecting Mode 1 (sub-box face or diagonal plant blade).
   static const int flagSubQuad = 1 << 31;
+
+  /// Word 1 bit flag marking a lowered liquid top or shaded plant root.
   static const int w1FlagLoweredOrRootShade = 1 << 19;
+
+  /// Word 1 bit flag disabling directional face shading.
   static const int w1FlagNoFaceTint = 1 << 20;
+
+  /// Word 1 bit flag disabling per-cell voxel tint in the fragment shader.
   static const int w1FlagNoVoxelTint = 1 << 21;
+
+  /// Word 1 bit flag indicating the reverse-facing side of a diagonal plant blade.
   static const int w1FlagBackBlade = 1 << 25;
 
   static const List<int> _uAxis = [0, 0, 2, 2, 0, 0];
@@ -191,7 +251,11 @@ abstract final class TerrainQuadRecord {
     0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0, // -Z
   ];
   static const List<int> _faceOffsets = [0, 1, 0, 0, -1, 0, 1, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, -1];
+
+  /// Directional shading multipliers indexed by face `0..5`.
   static const List<double> faceTint = [1.0, 0.55, 0.82, 0.82, 0.70, 0.70];
+
+  /// Ambient occlusion brightness factors indexed by AO level `0..3`.
   static const List<double> aoFactor = [0.50, 0.68, 0.84, 1.0];
 
   /// Packs a Mode 0 greedy cube or liquid quad (`w0, w1, w2`).
@@ -353,6 +417,8 @@ abstract final class TerrainQuadRecord {
     return (w0: w0, w1: w1, w2: w2);
   }
 
+  /// Packs face direction, sky and block light, four corner AO levels, and
+  /// shading flags into word 1 of a terrain quad record.
   @pragma('vm:prefer-inline')
   @pragma('dart2js:tryInline')
   @pragma('wasm:prefer-inline')

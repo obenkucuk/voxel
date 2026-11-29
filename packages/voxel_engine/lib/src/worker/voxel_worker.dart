@@ -10,12 +10,20 @@ import 'voxel_worker_protocol.dart';
 
 /// One scene's snapshots and results; physical threads belong to Squadron.
 class VoxelWorker {
+  /// Creates a worker session backed by [_pool] with identifier [_id] and
+  /// concurrency limit [maxPending].
   VoxelWorker.session(this._pool, this._id, {required this.maxPending});
   final VoxelWorkerPool _pool;
   final int _id;
+
+  /// Maximum number of meshing jobs allowed in flight for this session.
   final int maxPending;
+
+  /// Unique session identifier assigned by the owning [VoxelWorkerPool].
   int get sessionId => _id;
   bool _ownsPool = false, _disposed = false;
+
+  /// Maximum number of chunk snapshots retained in this session's LRU cache.
   static const maxCachedChunks = VoxelWorkerCommand.maxCachedChunks;
   final _sources = <ChunkKey, ({VoxelChunk source, int revision, Uint8List bytes})>{};
   final _pending = <Completer<List<VoxelMeshPart>>, ({ValueTask<VoxelWorkerResult>? task, Future<void> settled})>{};
@@ -29,7 +37,10 @@ class VoxelWorker {
     return pool.acquire().._ownsPool = true;
   }
 
+  /// Future that completes once this session has drained and cleared worker state.
   Future<void> get released => _released;
+
+  /// Aggregated per-thread meshing and transfer metrics combined with pool stats.
   Map<String, Object> get measurementStats {
     final result = <String, Object>{};
     for (final stats in _stats.values) {
@@ -41,6 +52,8 @@ class VoxelWorker {
     return {...result, ..._pool.measurementStats};
   }
 
+  /// Meshes [job] on a pool worker using cached chunk snapshots and returns the
+  /// resulting mesh parts.
   Future<List<VoxelMeshPart>> mesh(VoxelMeshJob job) {
     if (_disposed) return Future.error(StateError('Voxel worker is closed.'));
     if (_pending.length >= maxPending) {
@@ -109,6 +122,8 @@ class VoxelWorker {
     return pending.future;
   }
 
+  /// Cancels pending jobs, releases worker-side session state, and disposes the
+  /// underlying pool if owned by this worker.
   void dispose() {
     if (_disposed) return;
     _disposed = true;

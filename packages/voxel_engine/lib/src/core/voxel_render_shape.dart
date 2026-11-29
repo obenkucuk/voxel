@@ -88,6 +88,7 @@ enum VoxelShapeKind {
 /// An axis-aligned collision box in normalized `0..1` block space (or greater,
 /// e.g. `y1 = 1.5` for fence animal barriers).
 final class CollisionBox {
+  /// Creates an axis-aligned collision box with min `([x0], [y0], [z0])` and max `([x1], [y1], [z1])`.
   const CollisionBox(this.x0, this.y0, this.z0, this.x1, this.y1, this.z1);
 
   /// Full unit cell `0..1`.
@@ -99,11 +100,22 @@ final class CollisionBox {
   /// Standing fence post `x = 0.375..0.625`, `y = 0..1`, `z = 0.375..0.625`.
   static const CollisionBox fencePost = CollisionBox(0.375, 0, 0.375, 0.625, 1, 0.625);
 
+  /// Minimum X coordinate in cell space.
   final double x0;
+
+  /// Minimum Y coordinate in cell space.
   final double y0;
+
+  /// Minimum Z coordinate in cell space.
   final double z0;
+
+  /// Maximum X coordinate in cell space.
   final double x1;
+
+  /// Maximum Y coordinate in cell space.
   final double y1;
+
+  /// Maximum Z coordinate in cell space.
   final double z1;
 
   /// Min coordinate on [axis] (`0` x, `1` y, `2` z).
@@ -138,6 +150,7 @@ final class CollisionBox {
 /// Used both for standard procedural block geometry and compact game objects
 /// (keys, locks, snake segments, blockers) without emitting full triangles per sub-face.
 final class SubBox16 {
+  /// Creates a sub-voxel box in `1/16` cell units (`0..16`) with an optional [colorOverride].
   const SubBox16(this.minX, this.minY, this.minZ, this.maxX, this.maxY, this.maxZ, {this.colorOverride})
     : assert(minX >= 0 && minX < maxX && maxX <= 16),
       assert(minY >= 0 && minY < maxY && maxY <= 16),
@@ -165,23 +178,46 @@ final class SubBox16 {
     colorOverride: colorOverride,
   );
 
+  /// Minimum X bound in `1/16` cell units (`0..15`).
   final int minX;
+
+  /// Minimum Y bound in `1/16` cell units (`0..15`).
   final int minY;
+
+  /// Minimum Z bound in `1/16` cell units (`0..15`).
   final int minZ;
+
+  /// Maximum X bound in `1/16` cell units (`1..16`).
   final int maxX;
+
+  /// Maximum Y bound in `1/16` cell units (`1..16`).
   final int maxY;
+
+  /// Maximum Z bound in `1/16` cell units (`1..16`).
   final int maxZ;
 
   /// Optional packed 32-bit ARGB color override for multi-part game objects.
   final int? colorOverride;
 
+  /// Normalized minimum X bound in `0..1`.
   double get x0 => minX / 16.0;
+
+  /// Normalized minimum Y bound in `0..1`.
   double get y0 => minY / 16.0;
+
+  /// Normalized minimum Z bound in `0..1`.
   double get z0 => minZ / 16.0;
+
+  /// Normalized maximum X bound in `0..1`.
   double get x1 => maxX / 16.0;
+
+  /// Normalized maximum Y bound in `0..1`.
   double get y1 => maxY / 16.0;
+
+  /// Normalized maximum Z bound in `0..1`.
   double get z1 => maxZ / 16.0;
 
+  /// Converts this sub-box into a normalized [CollisionBox].
   CollisionBox toCollisionBox() => CollisionBox(x0, y0, z0, x1, y1, z1);
 
   @override
@@ -205,14 +241,22 @@ final class SubBox16 {
 
 /// Visual and physical shape description for a block ID.
 final class VoxelRenderShape {
+  /// Creates a standard procedural render shape for [kind].
   const VoxelRenderShape.standard(this.kind) : assert(kind != VoxelShapeKind.custom), subBoxes = const [];
 
+  /// Creates a custom render shape composed of [subBoxes].
   const VoxelRenderShape.custom(this.subBoxes) : kind = VoxelShapeKind.custom;
 
+  /// Standard full-cube render shape.
   static const VoxelRenderShape cube = VoxelRenderShape.standard(VoxelShapeKind.cube);
+
+  /// Standard bottom-half slab render shape.
   static const VoxelRenderShape slab = VoxelRenderShape.standard(VoxelShapeKind.slab);
 
+  /// Procedural shape kind, or [VoxelShapeKind.custom] when defined by [subBoxes].
   final VoxelShapeKind kind;
+
+  /// Sub-box geometry list when [kind] is [VoxelShapeKind.custom].
   final List<SubBox16> subBoxes;
 
   /// Static collision boxes for this shape in `0..1` cell space.

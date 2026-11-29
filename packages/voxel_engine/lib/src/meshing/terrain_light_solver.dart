@@ -8,14 +8,26 @@ import 'terrain_mesher_scratch.dart';
 ///
 /// Horizontal bounds are enforced in one load by `opaque256[terrainSentinelId] == true`.
 final class TerrainLightSolver {
+  /// Creates a light solver configured with block opacity, shape, emission, and
+  /// lighting enablement tables.
   TerrainLightSolver({required this.opaque256, required this.shape, required this.emission, required this.lighting});
 
+  /// 256-entry opacity lookup table indexed by block ID.
   final List<bool> opaque256;
+
+  /// Block shape code table indexed by block ID.
   final Uint8List shape;
+
+  /// Block light emission levels (`0..15`) indexed by block ID.
   final Uint8List emission;
+
+  /// Whether sky and block lighting propagation is enabled.
   final bool lighting;
   final List<int> _emitters = [];
 
+  /// Solves sky and block light volumes in [scratch] up to [topY], clearing
+  /// stale light up to [prevTopY] and optionally seeding all lit cells when
+  /// [fullSkySeed] is `true`.
   void compute(TerrainMesherScratch scratch, {required int topY, required int prevTopY, required bool fullSkySeed}) {
     final blocks = scratch.blocks;
     final sky = scratch.sky;

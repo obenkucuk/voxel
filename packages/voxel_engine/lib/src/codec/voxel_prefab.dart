@@ -10,6 +10,7 @@ import '../core/voxel_world_grid.dart';
 /// and game-level voxel templates (gates, keys, snake segments, blockers) that can
 /// be stamped into either a streaming [VoxelWorldGrid] or raw column byte arrays.
 final class VoxelPrefab {
+  /// Creates a prefab from explicit local-space [cells] and bounding dimensions.
   VoxelPrefab.fromCells({
     required this.width,
     required this.height,
@@ -38,11 +39,22 @@ final class VoxelPrefab {
     );
   }
 
+  /// Prefab extent along the X axis in cells.
   final int width;
+
+  /// Prefab extent along the Y axis in cells.
   final int height;
+
+  /// Prefab extent along the Z axis in cells.
   final int depth;
+
+  /// Local X offset aligned with the world placement origin.
   final int anchorX;
+
+  /// Local Y offset aligned with the world placement origin.
   final int anchorY;
+
+  /// Local Z offset aligned with the world placement origin.
   final int anchorZ;
 
   // Dense or sparse storage could be used; a flat Uint32List of local
@@ -51,6 +63,7 @@ final class VoxelPrefab {
   // Map allocation per lookup.
   final ({Uint16List xs, Uint16List ys, Uint16List zs, Uint32List values}) _cells;
 
+  /// Number of occupied non-zero cells in this prefab.
   int get cellCount => _cells.values.length;
 
   /// Invokes [visit] for each occupied cell falling inside `[minX..maxX] × [minY..maxY] × [minZ..maxZ]`

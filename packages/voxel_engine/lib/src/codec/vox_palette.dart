@@ -6,6 +6,7 @@ final Uint32List _defaultPalette = Uint32List.fromList([
   for (final rgba in _rgba) (rgba & 0xFF000000) | ((rgba & 255) << 16) | (rgba & 0xFF00) | ((rgba >> 16) & 255),
 ]);
 
+/// Returns the default 256-entry ARGB MagicaVoxel color palette.
 Uint32List defaultVoxPalette() => _defaultPalette;
 
 const _rgba = [

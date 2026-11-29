@@ -1,19 +1,60 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
 import 'package:flutter_scene/src/gpu/gpu.dart' as scene_gpu;
 import 'package:vector_math/vector_math.dart';
 import 'package:voxel_engine/core.dart';
 
-import '../board/voxel_gpu_buffers.dart';
+import '../scene/voxel_gpu_buffers.dart';
 import 'instanced_terrain_geometry.dart';
 import 'terrain_material.dart';
+
+final class _ShiftedChunk {
+  _ShiftedChunk({
+    required this.solid,
+    required this.cutout,
+    required this.glow,
+    required this.liquid,
+    required this.minY,
+    required this.maxY,
+    required this.faces,
+  });
+
+  final Uint32List solid;
+  final Uint32List cutout;
+  final Uint32List glow;
+  final Uint32List liquid;
+  final double minY;
+  final double maxY;
+  final int faces;
+
+  Uint32List layer(int index) => switch (index) {
+    0 => solid,
+    1 => cutout,
+    2 => glow,
+    _ => liquid,
+  };
+}
+
+final class _RegionSlot {
+  _RegionSlot(this.node);
+
+  final Node node;
+  final List<Node?> layerNodes = List<Node?>.filled(4, null);
+  final List<InstancedTerrainGeometry?> layerGeoms = List<InstancedTerrainGeometry?>.filled(4, null);
+  final Int32List layerQuads = Int32List(4);
+
+  int get totalQuads => layerQuads[0] + layerQuads[1] + layerQuads[2] + layerQuads[3];
+}
 
 /// Region-batched GPU-instanced [ChunkMeshSink] drawing all terrain passes
 /// (solid, cutout, glow, liquid) in 12 bytes per quad via [InstancedTerrainGeometry].
 final class VoxelChunkView implements ChunkMeshSink {
+  /// Creates a region-batched terrain chunk view with optional [rootName],
+  /// [regionChunks], and [recordPool].
   VoxelChunkView({
     String rootName = 'World',
     this.regionChunks = 4,
@@ -43,31 +84,54 @@ final class VoxelChunkView implements ChunkMeshSink {
     matGlow = UnlitMaterial()..vertexColorWeight = 1.0;
   }
 
+  /// Default per-frame CPU budget for rebuilding dirty regions, in microseconds.
   static const int rebuildBudgetUsec = 2000;
+  static const int _allLayersMask = 0xF;
 
+  /// Root scene graph node containing all active terrain region nodes.
   final Node root;
+
+  /// Number of chunks along each horizontal axis of a render region.
   final int regionChunks;
 
+  /// Opaque terrain material used for solid blocks.
   late final TerrainMaterial matSolid;
+
+  /// Double-sided terrain material used for cutout geometry such as foliage.
   late final TerrainMaterial matCutout;
+
+  /// Alpha-blended double-sided material used for liquid surfaces.
   late final TerrainMaterial matLiquid;
+
+  /// Unlit full-bright material used for emissive glow faces.
   late final UnlitMaterial matGlow;
 
-  final Map<ChunkPos, TerrainChunkMesh> _chunks = {};
-  final Map<ChunkPos, Node> _regions = {};
-  final Map<ChunkPos, List<InstancedTerrainGeometry>> _regionGeoms = {};
-  final Map<ChunkPos, int> _regionQuads = {};
-  final Set<ChunkPos> _dirty = {};
+  final Map<ChunkPos, _ShiftedChunk> _chunks = {};
+  final Map<ChunkPos, _RegionSlot> _regions = {};
+  final Map<ChunkPos, int> _dirtyLayers = {};
   bool _frameAdvancedExternally = false;
+
+  /// Tests only: number of render layers rebuilt during the most recent [rebuild] call.
+  @visibleForTesting
+  int lastRebuiltLayerCount = 0;
 
   final QuarantinedBufferPool<scene_gpu.DeviceBuffer>? _injectedRecordPool;
   late final QuarantinedBufferPool<scene_gpu.DeviceBuffer> _recordPool =
       _injectedRecordPool ?? createVoxelGpuBufferPool(maxPooledBytes: 32 * 1024 * 1024);
 
+  /// The number of chunks currently stored in this view.
   int get chunkCount => _chunks.length;
+
+  /// The number of active render regions attached to [root].
   int get regionCount => _regions.length;
-  int get pendingRegions => _dirty.length;
-  int get totalQuadCount => _regionQuads.values.fold(0, (a, b) => a + b);
+
+  /// The number of regions with dirty layers awaiting [rebuild].
+  int get pendingRegions => _dirtyLayers.length;
+
+  /// The total number of rendered terrain quads across all active regions.
+  int get totalQuadCount => _regions.values.fold(0, (sum, slot) => sum + slot.totalQuads);
+
+  /// The number of GPU buffers currently held in the internal record pool.
   int get pooledBufferCount => _recordPool.pooledBufferCount;
 
   /// Advances the GPU buffer quarantine frame fence once per rendered frame.
@@ -76,6 +140,7 @@ final class VoxelChunkView implements ChunkMeshSink {
     _recordPool.advanceFrame();
   }
 
+  /// Updates the sky-light intensity multiplier across all lit terrain materials.
   void setSkyIntensity(double value) {
     matSolid.skyIntensity = value;
     matCutout.skyIntensity = value;
@@ -89,18 +154,76 @@ final class VoxelChunkView implements ChunkMeshSink {
     return (x: rx, z: rz);
   }
 
+  static Uint32List _shiftOnce(Uint32List src, int dx, int dz) {
+    if (src.isEmpty || (dx == 0 && dz == 0)) return src;
+    final out = Uint32List(src.length);
+    for (var i = 0; i < src.length; i += 3) {
+      out[i] = TerrainQuadRecord.shiftChunkOffset(src[i], dx, dz);
+      out[i + 1] = src[i + 1];
+      out[i + 2] = src[i + 2];
+    }
+    return out;
+  }
+
+  static bool _quadsEqual(Uint32List a, Uint32List b) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
   @override
   void apply(ChunkPos pos, ChunkMeshResult surface) {
     if (surface is! TerrainChunkMesh) {
       throw ArgumentError.value(surface, 'surface', 'VoxelChunkView requires a TerrainChunkMesh');
     }
-    _chunks[pos] = surface;
-    _dirty.add(regionOf(pos));
+    final region = regionOf(pos);
+    final dx = pos.x - region.x * regionChunks;
+    final dz = pos.z - region.z * regionChunks;
+    final next = _ShiftedChunk(
+      solid: _shiftOnce(surface.solidQuads, dx, dz),
+      cutout: _shiftOnce(surface.cutoutQuads, dx, dz),
+      glow: _shiftOnce(surface.glowQuads, dx, dz),
+      liquid: _shiftOnce(surface.liquidQuads, dx, dz),
+      minY: surface.minY,
+      maxY: surface.maxY,
+      faces: surface.faces,
+    );
+    final prev = _chunks[pos];
+    _chunks[pos] = next;
+
+    var changed = 0;
+    if (prev == null) {
+      if (next.solid.isNotEmpty) changed |= 1 << 0;
+      if (next.cutout.isNotEmpty) changed |= 1 << 1;
+      if (next.glow.isNotEmpty) changed |= 1 << 2;
+      if (next.liquid.isNotEmpty) changed |= 1 << 3;
+      if (changed == 0 && !_regions.containsKey(region)) changed = _allLayersMask;
+    } else {
+      if (!_quadsEqual(prev.solid, next.solid)) changed |= 1 << 0;
+      if (!_quadsEqual(prev.cutout, next.cutout)) changed |= 1 << 1;
+      if (!_quadsEqual(prev.glow, next.glow)) changed |= 1 << 2;
+      if (!_quadsEqual(prev.liquid, next.liquid)) changed |= 1 << 3;
+    }
+    if (changed != 0) {
+      _dirtyLayers[region] = (_dirtyLayers[region] ?? 0) | changed;
+    }
   }
 
   @override
   void remove(ChunkPos pos) {
-    if (_chunks.remove(pos) != null) _dirty.add(regionOf(pos));
+    final prev = _chunks.remove(pos);
+    if (prev == null) return;
+    final region = regionOf(pos);
+    var changed = 0;
+    if (prev.solid.isNotEmpty) changed |= 1 << 0;
+    if (prev.cutout.isNotEmpty) changed |= 1 << 1;
+    if (prev.glow.isNotEmpty) changed |= 1 << 2;
+    if (prev.liquid.isNotEmpty) changed |= 1 << 3;
+    if (changed == 0) changed = _allLayersMask;
+    _dirtyLayers[region] = (_dirtyLayers[region] ?? 0) | changed;
   }
 
   /// Merges [parts] into a contiguous 12-byte-per-quad buffer with chunk offsets applied.
@@ -125,66 +248,102 @@ final class VoxelChunkView implements ChunkMeshSink {
     return out;
   }
 
+  static Uint32List? _mergePreShifted(List<_ShiftedChunk> members, int layerIndex) {
+    var totalWords = 0;
+    for (final c in members) {
+      totalWords += c.layer(layerIndex).length;
+    }
+    if (totalWords == 0) return null;
+    final out = Uint32List(totalWords);
+    var dst = 0;
+    for (final c in members) {
+      final src = c.layer(layerIndex);
+      if (src.isEmpty) continue;
+      out.setRange(dst, dst + src.length, src);
+      dst += src.length;
+    }
+    return out;
+  }
+
   /// Rebuilds dirty regions closest to [near] within [budgetUsec].
   void rebuild(ChunkPos near, {int budgetUsec = rebuildBudgetUsec}) {
+    lastRebuiltLayerCount = 0;
     if (!_frameAdvancedExternally) {
       _recordPool.advanceFrame();
     }
     _frameAdvancedExternally = false;
-    if (_dirty.isEmpty) {
+    if (_dirtyLayers.isEmpty) {
       _recordPool.trimReady();
       return;
     }
     final watch = Stopwatch()..start();
     final centre = regionOf(near);
     int d2(ChunkPos r) => (r.x - centre.x) * (r.x - centre.x) + (r.z - centre.z) * (r.z - centre.z);
-    final order = _dirty.toList()..sort((a, b) => d2(a).compareTo(d2(b)));
+    final order = _dirtyLayers.keys.toList()..sort((a, b) => d2(a).compareTo(d2(b)));
     var built = 0;
     for (final region in order) {
       final members = _members(region);
       if (members.isNotEmpty) {
         if (built > 0 && watch.elapsedMicroseconds >= budgetUsec) continue;
-        _build(region, members);
+        final mask = _dirtyLayers[region] ?? _allLayersMask;
+        _build(region, members, mask);
         built += 1;
       } else {
         _releaseRegion(region);
       }
-      _dirty.remove(region);
+      _dirtyLayers.remove(region);
     }
     _recordPool.trimReady();
   }
 
-  List<(ChunkPos, TerrainChunkMesh)> _members(ChunkPos region) => [
+  List<_ShiftedChunk> _members(ChunkPos region) => [
     for (var dx = 0; dx < regionChunks; dx++)
       for (var dz = 0; dz < regionChunks; dz++)
-        if (_chunks[(x: region.x * regionChunks + dx, z: region.z * regionChunks + dz)] case final c?)
-          ((x: dx, z: dz), c),
+        ?_chunks[(x: region.x * regionChunks + dx, z: region.z * regionChunks + dz)],
   ];
 
-  void _releaseRegion(ChunkPos region) {
-    final oldNode = _regions.remove(region);
-    if (oldNode != null) root.remove(oldNode);
-    _regionQuads.remove(region);
-    final oldGeoms = _regionGeoms.remove(region);
-    if (oldGeoms != null) {
-      for (final g in oldGeoms) {
-        g.releaseBuffer();
-      }
+  void _releaseLayer(_RegionSlot slot, int layerIndex) {
+    final oldChild = slot.layerNodes[layerIndex];
+    if (oldChild != null) {
+      slot.node.remove(oldChild);
+      slot.layerNodes[layerIndex] = null;
     }
+    final oldGeom = slot.layerGeoms[layerIndex];
+    if (oldGeom != null) {
+      oldGeom.releaseBuffer();
+      slot.layerGeoms[layerIndex] = null;
+    }
+    slot.layerQuads[layerIndex] = 0;
   }
 
-  void _build(ChunkPos region, List<(ChunkPos, TerrainChunkMesh)> members) {
-    _releaseRegion(region);
-    final node = Node(name: 'region_${region.x}_${region.z}')
-      ..position = Vector3(
-        region.x * regionChunks * ChunkSize.sizeX.toDouble(),
-        0,
-        region.z * regionChunks * ChunkSize.sizeZ.toDouble(),
-      );
+  void _releaseRegion(ChunkPos region) {
+    final slot = _regions.remove(region);
+    if (slot == null) return;
+    for (var i = 0; i < 4; i++) {
+      _releaseLayer(slot, i);
+    }
+    root.remove(slot.node);
+  }
+
+  void _build(ChunkPos region, List<_ShiftedChunk> members, int dirtyMask) {
+    var slot = _regions[region];
+    var rebuildMask = dirtyMask;
+    if (slot == null) {
+      final node = Node(name: 'region_${region.x}_${region.z}')
+        ..position = Vector3(
+          region.x * regionChunks * ChunkSize.sizeX.toDouble(),
+          0,
+          region.z * regionChunks * ChunkSize.sizeZ.toDouble(),
+        );
+      slot = _RegionSlot(node);
+      _regions[region] = slot;
+      root.add(node);
+      rebuildMask = _allLayersMask;
+    }
 
     var minY = double.infinity;
     var maxY = double.negativeInfinity;
-    for (final (_, c) in members) {
+    for (final c in members) {
       if (c.faces == 0) continue;
       minY = math.min(minY, c.minY);
       maxY = math.max(maxY, c.maxY);
@@ -199,38 +358,27 @@ final class VoxelChunkView implements ChunkMeshSink {
             Vector3(regionChunks * ChunkSize.sizeX.toDouble(), 0, regionChunks * ChunkSize.sizeZ.toDouble()),
           );
 
-    final geoms = <InstancedTerrainGeometry>[];
-    var regionQuadTotal = 0;
-
-    void addLayer(Uint32List Function(TerrainChunkMesh) select, Material material, {bool shadowStatic = true}) {
-      final merged = mergeQuads([
-        for (final (offset, c) in members)
-          if (select(c).isNotEmpty) (offset, select(c)),
-      ]);
-      if (merged == null) return;
-      regionQuadTotal += merged.length ~/ 3;
+    final materials = <Material>[matSolid, matCutout, matGlow, matLiquid];
+    for (var layer = 0; layer < 4; layer++) {
+      if ((rebuildMask & (1 << layer)) == 0) continue;
+      _releaseLayer(slot, layer);
+      final merged = _mergePreShifted(members, layer);
+      if (merged == null) continue;
+      lastRebuiltLayerCount++;
+      slot.layerQuads[layer] = merged.length ~/ 3;
       if (TerrainMaterial.loaded) {
         final geom = InstancedTerrainGeometry(merged, bounds, pool: _recordPool);
-        geoms.add(geom);
-        final child = Node(mesh: Mesh(geom, material));
-        if (shadowStatic) child.shadowStatic = true;
-        node.add(child);
+        slot.layerGeoms[layer] = geom;
+        final child = Node(mesh: Mesh(geom, materials[layer]));
+        if (layer != 3) child.shadowStatic = true;
+        slot.node.add(child);
+        slot.layerNodes[layer] = child;
       } else {
-        node.add(Node());
+        final child = Node();
+        slot.node.add(child);
+        slot.layerNodes[layer] = child;
       }
     }
-
-    addLayer((c) => c.solidQuads, matSolid);
-    addLayer((c) => c.cutoutQuads, matCutout);
-    addLayer((c) => c.glowQuads, matGlow);
-    addLayer((c) => c.liquidQuads, matLiquid, shadowStatic: false);
-
-    if (geoms.isNotEmpty) {
-      _regionGeoms[region] = geoms;
-    }
-    _regionQuads[region] = regionQuadTotal;
-    root.add(node);
-    _regions[region] = node;
   }
 
   /// Releases all region GPU buffers and disposes the buffer pool.
@@ -239,7 +387,7 @@ final class VoxelChunkView implements ChunkMeshSink {
       _releaseRegion(region);
     }
     _chunks.clear();
-    _dirty.clear();
+    _dirtyLayers.clear();
     _recordPool.dispose();
   }
 }

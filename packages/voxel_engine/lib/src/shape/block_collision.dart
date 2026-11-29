@@ -78,9 +78,13 @@ List<CollisionBox> _buildFenceBoxes(int joins, double top) {
   ];
 }
 
-/// Depth and horizontal span of ladder geometry against its host wall.
+/// Depth of ladder geometry against its host wall.
 const double ladderDepth = 0.12;
+
+/// Minimum horizontal rail coordinate of a ladder in `0..1` cell space.
 const double ladderRail0 = 0.1875;
+
+/// Maximum horizontal rail coordinate of a ladder in `0..1` cell space.
 const double ladderRail1 = 0.8125;
 
 /// Collision box for a ladder at `([x], [y], [z])` in `0..1` cell space,

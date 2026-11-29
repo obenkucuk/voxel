@@ -3,6 +3,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:vector_math/vector_math.dart' as vm;
 import 'package:voxel_engine/codec.dart';
@@ -337,7 +338,37 @@ void main(List<String> args) {
     }),
   );
 
-  // 8. Core & Codec (copy, compiled codec, snapshot codec)
+  // 8. Terrain Chunk Mesher (16×128×16 realistic world chunk with underground stone + surface + sky)
+  final terrainTable = VoxelBlockTable([
+    const VoxelBlockDef(shape: BlockShape.cube, solid: false, opaque: false, r: 0, g: 0, b: 0), // 0 air
+    const VoxelBlockDef(shape: BlockShape.cube, solid: true, opaque: true, r: 0.5, g: 0.5, b: 0.5), // 1 stone
+    const VoxelBlockDef(shape: BlockShape.cube, solid: true, opaque: true, r: 0.4, g: 0.3, b: 0.2), // 2 dirt
+    const VoxelBlockDef(shape: BlockShape.cube, solid: true, opaque: true, r: 0.3, g: 0.7, b: 0.2), // 3 grass
+    const VoxelBlockDef(shape: BlockShape.cross, solid: false, opaque: false, r: 0.2, g: 0.6, b: 0.2), // 4 plant
+  ]);
+  final terrainMesher = terrainTable.mesher(lighting: true);
+  final terrainChunk = Uint8List(ChunkSize.volume);
+  for (var z = 0; z < ChunkSize.sizeZ; z++) {
+    for (var x = 0; x < ChunkSize.sizeX; x++) {
+      final h = 50 + ((x * 3 + z * 5) % 6);
+      for (var y = 0; y < h - 2; y++) {
+        terrainChunk[ChunkSize.index(x, y, z)] = 1;
+      }
+      terrainChunk[ChunkSize.index(x, h - 2, z)] = 2;
+      terrainChunk[ChunkSize.index(x, h - 1, z)] = 2;
+      terrainChunk[ChunkSize.index(x, h, z)] = 3;
+      if ((x + z) % 7 == 0) terrainChunk[ChunkSize.index(x, h + 1, z)] = 4;
+    }
+  }
+  final terrainRing = List<Uint8List?>.filled(9, terrainChunk);
+  results.add(
+    _measure('meshing.terrain_chunk_16x128x16', () {
+      final mesh = terrainMesher.buildPacked(0, 0, terrainRing);
+      return mesh.solidQuadCount + mesh.cutoutQuadCount;
+    }),
+  );
+
+  // 9. Core & Codec (copy, compiled codec, snapshot codec)
   results.add(_measure('core.model_copy_48', () => _cloneModel(model).blockCount));
   final compiledBytes = VoxelCompiledCodec.encode(
     model,

@@ -232,7 +232,9 @@ class SignalNetwork {
     final wires = <IVec3>{};
     final frontier = <IVec3>[];
     for (final s in seeds) {
+      if (wires.length >= rules.networkCap) break;
       for (final c in [s, for (final d in _six) s + d]) {
+        if (wires.length >= rules.networkCap) break;
         if (rules.isWire(_get(c)) && wires.add(c)) frontier.add(c);
       }
     }
@@ -240,6 +242,7 @@ class SignalNetwork {
     while (head < frontier.length && wires.length < rules.networkCap) {
       final c = frontier[head++];
       for (final n in _links(c)) {
+        if (wires.length >= rules.networkCap) break;
         if (wires.add(n)) frontier.add(n);
       }
     }

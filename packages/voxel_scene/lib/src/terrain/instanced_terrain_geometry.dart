@@ -8,7 +8,7 @@ import 'package:flutter_scene/src/gpu/gpu.dart' as scene_gpu;
 import 'package:vector_math/vector_math.dart';
 import 'package:voxel_engine/core.dart';
 
-import '../board/voxel_gpu_buffers.dart';
+import '../scene/voxel_gpu_buffers.dart';
 import 'terrain_material.dart';
 
 typedef _TerrainShaderSlots = ({scene_gpu.UniformSlot frameInfo, scene_gpu.UniformSlot transform});
@@ -16,6 +16,8 @@ typedef _TerrainShaderSlots = ({scene_gpu.UniformSlot frameInfo, scene_gpu.Unifo
 /// GPU-instanced `12`-byte (`uvec3`) terrain geometry drawing all quads of a
 /// region surface in one draw call using shared 4-corner unit quad templates.
 class InstancedTerrainGeometry extends Geometry {
+  /// Creates instanced terrain geometry from packed [quadWords] and local
+  /// [bounds].
   InstancedTerrainGeometry(Uint32List quadWords, Aabb3 bounds, {required this.pool})
     : quadCount = quadWords.length ~/ 3 {
     setVertexShader(_vertexShader ??= TerrainMaterial.shader('TerrainVertex'));
@@ -35,6 +37,7 @@ class InstancedTerrainGeometry extends Geometry {
   }
 
   static scene_gpu.Shader? _vertexShader;
+  static scene_gpu.Shader? _depthVertexShader;
 
   static final Expando<_TerrainShaderSlots> _uniformSlots = Expando<_TerrainShaderSlots>('terrainUniformSlots');
 
@@ -56,7 +59,10 @@ class InstancedTerrainGeometry extends Geometry {
 
   static const VertexLayoutDescriptor _terrainLayout = VertexLayoutDescriptor(buffers: [_cornerBuffer, _recordBuffer]);
 
+  /// The number of terrain quad instances drawn by this geometry.
   final int quadCount;
+
+  /// The quarantined GPU buffer pool from which instance storage is leased.
   final QuarantinedBufferPool<scene_gpu.DeviceBuffer> pool;
   PooledBufferLease<scene_gpu.DeviceBuffer>? _lease;
 
@@ -69,7 +75,8 @@ class InstancedTerrainGeometry extends Geometry {
   VertexLayoutDescriptor? get defaultVertexLayout => _terrainLayout;
 
   @override
-  ({scene_gpu.Shader shader, VertexLayoutDescriptor layout})? get depthOnlyVertex => null;
+  ({scene_gpu.Shader shader, VertexLayoutDescriptor layout})? get depthOnlyVertex =>
+      (shader: _depthVertexShader ??= TerrainMaterial.shader('TerrainDepthVertex'), layout: _terrainLayout);
 
   @override
   String get materialVertexVariant => 'terrain';

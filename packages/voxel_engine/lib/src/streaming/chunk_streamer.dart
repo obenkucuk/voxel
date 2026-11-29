@@ -13,8 +13,10 @@ import '../meshing/terrain_quad_record.dart';
 /// (e.g. pool disposal). [ChunkStreamer.update] ignores cancellations while
 /// rethrowing real worker errors.
 class ChunkJobCancelled implements Exception {
+  /// Creates a cancellation exception with a diagnostic [message].
   const ChunkJobCancelled(this.message);
 
+  /// Human-readable reason the chunk job was cancelled.
   final String message;
 
   @override
@@ -33,12 +35,17 @@ abstract interface class ChunkJobs {
 /// Optional [ChunkJobs] capability accepting per-column monotonic revisions
 /// so stateful worker pools can skip transferring unchanged 32 KB neighbours.
 abstract interface class RevisionAwareChunkJobs implements ChunkJobs {
+  /// Builds packed quad streams and lighting for `([cx], [cz])` using [ring]
+  /// and its corresponding monotonic [ringRevisions].
   Future<TerrainChunkMesh> meshWithRevisions(int cx, int cz, List<Uint8List?> ring, List<int> ringRevisions);
 }
 
 /// Destination for completed chunk meshes streamed around a focus point.
 abstract interface class ChunkMeshSink {
+  /// Applies the completed mesh [result] for the chunk at [pos].
   void apply(ChunkPos pos, ChunkMeshResult result);
+
+  /// Removes any previously applied mesh for the chunk at [pos].
   void remove(ChunkPos pos);
 }
 
@@ -49,6 +56,8 @@ abstract interface class ChunkMeshSink {
 /// Implements [VoxelQuery] directly so streamed worlds plug into unified
 /// raycasting and physics without wrapper adapters.
 final class ChunkStreamer implements VoxelQuery {
+  /// Creates a chunk streamer using block metadata from [table], committing
+  /// meshes to [sink], and loading chunks within [loadRadius].
   ChunkStreamer({required this.table, required this.sink, this.loadRadius = 8}) : unloadRadius = loadRadius + 2;
 
   /// Microseconds [update] spends landing finished meshes per frame.
@@ -67,8 +76,10 @@ final class ChunkStreamer implements VoxelQuery {
     (x: 1, z: 1),
   ];
 
+  /// Returns the chunk coordinates containing world block position [b].
   static ChunkPos chunkOf(IVec3 b) => chunkOfXZ(b.x, b.z);
 
+  /// Returns the chunk coordinates containing world block coordinates `([x], [z])`.
   static ChunkPos chunkOfXZ(int x, int z) => (x: x >> ChunkSize.shiftX, z: z >> ChunkSize.shiftZ);
 
   /// Web-safe 52-bit packed chunk column key supporting `±33,554,432` chunks per axis.
@@ -79,13 +90,23 @@ final class ChunkStreamer implements VoxelQuery {
 
   @override
   final VoxelBlockTable table;
+
+  /// Sink that receives completed chunk meshes and unload notifications.
   final ChunkMeshSink sink;
 
+  /// Radius in chunks around the focus point that are generated and meshed.
   int loadRadius;
+
+  /// Radius in chunks beyond which meshed chunks are unloaded.
   int unloadRadius;
+
+  /// Maximum number of generation and meshing jobs kept in flight concurrently.
   int maxInflight = 24;
+
+  /// Active async generation and meshing backend, or `null` when paused.
   ChunkJobs? jobs;
 
+  /// Unmodifiable view of currently loaded chunk block volumes by position.
   late final Map<ChunkPos, Uint8List> chunks = UnmodifiableMapView(_chunks);
 
   final Map<ChunkPos, Uint8List> _chunks = {};
@@ -93,9 +114,16 @@ final class ChunkStreamer implements VoxelQuery {
   final HashMap<int, int> _revisions = HashMap();
   int _nextRevision = 1;
 
+  /// Total number of chunk meshes applied to [sink].
   int get chunksBuilt => _chunksBuilt;
+
+  /// Cumulative number of quad faces emitted across applied meshes.
   int get facesEmitted => _facesEmitted;
+
+  /// Cumulative meshing time in milliseconds across applied meshes.
   double get meshMsTotal => _meshMsTotal;
+
+  /// Total number of remeshes queued due to block edits.
   int get remeshesQueued => _remeshesQueued;
 
   int _chunksBuilt = 0;
@@ -112,6 +140,7 @@ final class ChunkStreamer implements VoxelQuery {
   final HashMap<int, Uint8List> _lightBlock = HashMap();
   final Map<ChunkPos, int> _aoVerts = {};
 
+  /// Currently active world dimension index.
   int dimension = 0;
   final EditsByDimension _editsByDimension = {};
   Map<ChunkPos, Map<int, int>> _edits = {};
@@ -123,14 +152,22 @@ final class ChunkStreamer implements VoxelQuery {
   final Set<ChunkPos> _remeshAgain = {};
   (Object, StackTrace)? _jobError;
 
+  /// Whether there are no pending, in-flight, or unapplied chunk jobs.
   bool get isIdle => _pendingSet.isEmpty && _genInflight.isEmpty && _meshInflight.isEmpty && _surfaceReady.isEmpty;
+
+  /// Number of chunk block volumes currently loaded in memory.
   int get loadedChunkCount => _chunks.length;
+
+  /// Number of chunks queued for meshing or remeshing.
   int get pendingCount => _pendingSet.length;
+
+  /// Number of chunks currently meshed and submitted to [sink].
   int get meshCount => _meshed.length;
 
   /// Latest column revision (monotonically increased on generation and edits).
   int revisionOf(int cx, int cz) => _revisions[keyOf(cx, cz)] ?? 0;
 
+  /// Returns the cached sky and block light levels at world block position [b].
   CellLight lightAt(IVec3 b) {
     if (b.y < 0 || b.y >= ChunkSize.sizeY) return (sky: 15, block: 0);
     final key = keyOf(b.x >> ChunkSize.shiftX, b.z >> ChunkSize.shiftZ);
@@ -140,8 +177,10 @@ final class ChunkStreamer implements VoxelQuery {
     return (sky: sky[i], block: _lightBlock[key]![i]);
   }
 
+  /// Returns the ambient-occlusion vertex count recorded for the chunk at [pos].
   int aoVertsOf(ChunkPos pos) => _aoVerts[pos] ?? 0;
 
+  /// Stores light volumes and timing statistics from [surface] for [pos].
   void storeLight(ChunkPos pos, ChunkMeshResult surface) {
     _meshMsTotal += surface.ms;
     final key = keyOf(pos.x, pos.z);
@@ -150,14 +189,17 @@ final class ChunkStreamer implements VoxelQuery {
     _aoVerts[pos] = surface.aoVerts;
   }
 
+  /// Recenters the streaming window on [centre] if it has moved.
   void updateAround(ChunkPos centre) {
     if (centre == _center) return;
     _center = centre;
     _refreshWindow();
   }
 
+  /// Invalidates the cached focus point so the next [updateAround] rebuilds the window.
   void refresh() => _center = (x: 999999, z: 999999);
 
+  /// Immediately unloads meshed chunks outside [loadRadius] and drops distant volumes.
   void trimWindow() {
     List<ChunkPos>? toUnload;
     for (final pos in _meshed) {
@@ -230,6 +272,10 @@ final class ChunkStreamer implements VoxelQuery {
     }
   }
 
+  /// Applies ready meshes within [frameBudgetUsec] and dispatches new jobs.
+  ///
+  /// Rethrows the first non-cancellation worker error observed since the
+  /// previous call.
   void update() {
     final failed = _jobError;
     if (failed != null) {
@@ -389,8 +435,15 @@ final class ChunkStreamer implements VoxelQuery {
     return blocks[ChunkSize.index(x & ChunkSize.maskX, y, z & ChunkSize.maskZ)];
   }
 
+  /// Returns the loaded chunk volume containing world coordinates `([x], [z])`,
+  /// or `null` if that chunk is not loaded.
   Uint8List? chunkAtXZ(int x, int z) => _chunksByKey[keyOf(x >> ChunkSize.shiftX, z >> ChunkSize.shiftZ)];
 
+  /// Sets the block at world position [b] to [id], records the edit, and queues
+  /// affected chunks for remeshing.
+  ///
+  /// Returns `true` if the block changed, or `false` if [b] is out of bounds,
+  /// unloaded, or already set to [id].
   bool setBlock(IVec3 b, int id) {
     if (b.y < 1 || b.y >= ChunkSize.sizeY) return false;
     final pos = chunkOf(b);
@@ -420,6 +473,8 @@ final class ChunkStreamer implements VoxelQuery {
     return true;
   }
 
+  /// Records a block edit at world position [b] to [id], applying it live if
+  /// the chunk is loaded or deferring it until generation.
   void storeEdit(IVec3 b, int id) {
     if (b.y < 1 || b.y >= ChunkSize.sizeY) return;
     final pos = chunkOf(b);
@@ -430,6 +485,8 @@ final class ChunkStreamer implements VoxelQuery {
     (_edits[pos] ??= {})[ChunkSize.index(b.x - pos.x * ChunkSize.sizeX, b.y, b.z - pos.z * ChunkSize.sizeZ)] = id;
   }
 
+  /// Inserts a pre-built chunk volume [blocks] at [pos] and overlays any stored
+  /// edits for that chunk.
   void putChunk(ChunkPos pos, Uint8List blocks) {
     assert(blocks.length == ChunkSize.volume, 'a chunk volume is ${ChunkSize.volume} bytes, got ${blocks.length}');
     _applyEdits(pos, blocks);
@@ -445,6 +502,8 @@ final class ChunkStreamer implements VoxelQuery {
     }
   }
 
+  /// Unloads all meshed chunks and clears loaded volumes, lighting, and queues
+  /// while preserving recorded edits.
   void reset() {
     for (final pos in _meshed) {
       sink.remove(pos);
@@ -463,6 +522,8 @@ final class ChunkStreamer implements VoxelQuery {
     _center = (x: 999999, z: 999999);
   }
 
+  /// Switches the active [dimension] to [d], preserving per-dimension edits and
+  /// resetting loaded chunks and in-flight jobs.
   void switchDimension(int d) {
     if (d == dimension) return;
     _editsByDimension[dimension] = _edits;
@@ -475,13 +536,18 @@ final class ChunkStreamer implements VoxelQuery {
     reset();
   }
 
+  /// Returns the total number of recorded block edits in dimension [d].
   int editCountIn(int d) {
     final edits = d == dimension ? _edits : (_editsByDimension[d] ?? const {});
     return edits.values.fold(0, (a, e) => a + e.length);
   }
 
+  /// Total number of recorded block edits in the active [dimension].
   int get editCount => _edits.values.fold(0, (a, e) => a + e.length);
 
+  /// Records a block edit at world position [b] to [id] in inactive dimension [d].
+  ///
+  /// Throws an [ArgumentError] if [d] matches the active [dimension].
   void storeEditElsewhere(int d, IVec3 b, int id) {
     if (d == dimension) throw ArgumentError.value(d, 'd', 'the live dimension edits through setBlock');
     final edits = _editsByDimension[d] ??= {};
@@ -489,11 +555,13 @@ final class ChunkStreamer implements VoxelQuery {
     (edits[pos] ??= {})[ChunkSize.index(b.x - pos.x * ChunkSize.sizeX, b.y, b.z - pos.z * ChunkSize.sizeZ)] = id;
   }
 
+  /// Recorded block edits grouped by dimension and chunk position.
   EditsByDimension get editsByDimension {
     _editsByDimension[dimension] = _edits;
     return _editsByDimension;
   }
 
+  /// Replaces all stored per-dimension edits with [all].
   void replaceEdits(EditsByDimension all) {
     _editsByDimension
       ..clear()

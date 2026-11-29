@@ -37,10 +37,16 @@ class VoxelBlockDef {
   /// Whether this block occludes adjacent faces and attenuates light.
   final bool opaque;
 
-  /// Linear RGBA color in `0..1`; `a < 1.0` renders in the transparent pass.
+  /// Linear red channel in `0..1`.
   final double r;
+
+  /// Linear green channel in `0..1`.
   final double g;
+
+  /// Linear blue channel in `0..1`.
   final double b;
+
+  /// Alpha channel in `0..1`; values below `1.0` render in the transparent pass.
   final double a;
 
   /// Emitted light level (`0..15`).
@@ -71,6 +77,7 @@ abstract interface class VoxelQuery {
 /// [emission], [liquidKinds]) that workers and meshers read without Dart object
 /// chasing.
 class VoxelBlockTable {
+  /// Creates an immutable block table from `1..256` ordered [defs], where index `0` is air.
   VoxelBlockTable(List<VoxelBlockDef> defs)
     : _defs = List.unmodifiable(defs),
       _renderShapes = List.unmodifiable([for (final d in defs) d.renderShape]),

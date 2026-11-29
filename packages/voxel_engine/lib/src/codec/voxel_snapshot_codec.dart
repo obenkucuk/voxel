@@ -10,6 +10,7 @@ abstract final class VoxelSnapshotCodec {
   static final _scratchIndices = Uint16List(voxelChunkVolume);
   static final _scratchColors = Uint32List(voxelChunkVolume);
 
+  /// Encodes a single chunk from [source] into the VOX1 binary snapshot format.
   static Uint8List encode(VoxelChunkReader source) {
     if (source is VoxelChunk && source.count == 0) {
       final bytes = Uint8List(16);
@@ -109,6 +110,7 @@ abstract final class VoxelSnapshotCodec {
     return bytes;
   }
 
+  /// Decodes a VOX1 binary snapshot [bytes] into a compacted [VoxelChunk].
   static VoxelChunk decode(Uint8List bytes) {
     if (bytes.length < 16) throw const FormatException('Truncated voxel chunk');
     final data = ByteData.sublistView(bytes);
@@ -163,6 +165,7 @@ abstract final class VoxelSnapshotCodec {
     return chunk;
   }
 
+  /// Computes a deterministic SHA-256 hex digest of [model]'s dimensions, chunks, and durability overrides.
   static String fingerprint(VoxelModel model) {
     final digest = _DigestSink();
     final sink = sha256.startChunkedConversion(digest);

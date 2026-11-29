@@ -4,12 +4,17 @@ import 'package:squadron/squadron.dart';
 
 import '../core/voxel_model.dart';
 
-// Transfer a dedicated buffer: callers and mesher caches retain their storage.
+/// Copies [bytes] into a dedicated buffer for web worker message transfer so
+/// callers and mesher caches retain their own storage.
 Object packBytes(Uint8List bytes) => Uint8List.fromList(bytes);
+
+/// Converts a transferred web worker buffer [data] into a [Uint8List].
 Uint8List unpackBytes(Object data) => Squadron.converter.value<Uint8List>()(data);
 
-// Only freshly decoded assets cross this boundary. Preserve ordered chunks and
-// revisions; never use this asset transfer for mutable saved-game models.
+/// Serializes a freshly decoded [model] into a primitive list for web worker
+/// transfer, preserving chunk order and revisions.
+///
+/// Throws a [StateError] if [model] has non-empty durability overrides.
 Object packModel(VoxelModel model) {
   if (model.durabilityOverrides.isNotEmpty) {
     throw StateError('Worker asset transfer requires default durability.');
@@ -31,6 +36,8 @@ Object packModel(VoxelModel model) {
   ];
 }
 
+/// Reconstructs a [VoxelModel] from a web worker payload [data] produced by
+/// [packModel].
 VoxelModel unpackModel(Object data) {
   final values = data as List;
   final integer = Squadron.converter.value<int>();

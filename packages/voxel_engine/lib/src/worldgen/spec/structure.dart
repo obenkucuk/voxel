@@ -78,6 +78,9 @@ class CustomStructure extends Structure {
 /// A structure stamped directly from a [VoxelPrefab] (such as an imported `.vox` asset),
 /// mapping prefab palette slots to block names via [paletteByName].
 class PrefabStructure extends Structure {
+  /// Creates a structure from [prefab], mapping palette indices to block names
+  /// via [paletteByName], positioned at [depth] with optional [radius] and
+  /// [levelFoundation].
   PrefabStructure({
     required this.prefab,
     required this.paletteByName,
@@ -91,6 +94,7 @@ class PrefabStructure extends Structure {
              math.max(prefab.anchorZ, prefab.depth - 1 - prefab.anchorZ),
            );
 
+  /// Voxel prefab stamped at each structure site.
   final VoxelPrefab prefab;
 
   /// Block name per non-zero prefab value/palette index (`paletteByName[value]`).

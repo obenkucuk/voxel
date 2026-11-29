@@ -11,6 +11,9 @@ int _stepsBefore(double deadline, double next, double delta) =>
 /// Precomputes direction reciprocals and step constants once for all rays while
 /// preserving bit-for-bit `VoxelRayBoundaryPolicy.orderedTouches` semantics.
 final class ParallelOrderedRaycaster {
+  /// Creates a batch raycaster for parallel rays with direction `(dx, dy, dz)`
+  /// through [model] and optional [overlay], optionally clamped to the given
+  /// axis-aligned bounds.
   factory ParallelOrderedRaycaster({
     required VoxelGridReader model,
     VoxelGridReader? overlay,
@@ -104,17 +107,92 @@ final class ParallelOrderedRaycaster {
     required this.posZ,
   });
 
+  /// Primary voxel grid queried during ray traversal.
   final VoxelGridReader model;
+
+  /// Optional secondary voxel grid unioned with [model] during occupancy tests.
   final VoxelGridReader? overlay;
-  final double dx, dy, dz;
-  final int width, height, depth;
-  final int originMinX, originMinY, originMinZ;
-  final int boundMinX, boundMinY, boundMinZ;
-  final int boundMaxX, boundMaxY, boundMaxZ;
-  final bool stepX, stepY, stepZ;
-  final double invDx, invDy, invDz;
-  final double deltaX, deltaY, deltaZ;
-  final bool posX, posY, posZ;
+
+  /// Ray direction X component.
+  final double dx;
+
+  /// Ray direction Y component.
+  final double dy;
+
+  /// Ray direction Z component.
+  final double dz;
+
+  /// Width of [model] along the X axis, used for flat hit index computation.
+  final int width;
+
+  /// Height of [model] along the Y axis, used for flat hit index computation.
+  final int height;
+
+  /// Depth of [model] along the Z axis, used for flat hit index computation.
+  final int depth;
+
+  /// Minimum X coordinate of [model] for local index translation.
+  final int originMinX;
+
+  /// Minimum Y coordinate of [model] for local index translation.
+  final int originMinY;
+
+  /// Minimum Z coordinate of [model] for local index translation.
+  final int originMinZ;
+
+  /// Inclusive lower X bound of the active traversal volume.
+  final int boundMinX;
+
+  /// Inclusive lower Y bound of the active traversal volume.
+  final int boundMinY;
+
+  /// Inclusive lower Z bound of the active traversal volume.
+  final int boundMinZ;
+
+  /// Exclusive upper X bound of the active traversal volume.
+  final int boundMaxX;
+
+  /// Exclusive upper Y bound of the active traversal volume.
+  final int boundMaxY;
+
+  /// Exclusive upper Z bound of the active traversal volume.
+  final int boundMaxZ;
+
+  /// Whether rays advance along the X axis (`dx.abs() >= 1e-12`).
+  final bool stepX;
+
+  /// Whether rays advance along the Y axis (`dy.abs() >= 1e-12`).
+  final bool stepY;
+
+  /// Whether rays advance along the Z axis (`dz.abs() >= 1e-12`).
+  final bool stepZ;
+
+  /// Precomputed reciprocal `1 / dx` when [stepX] is `true`, otherwise `0.0`.
+  final double invDx;
+
+  /// Precomputed reciprocal `1 / dy` when [stepY] is `true`, otherwise `0.0`.
+  final double invDy;
+
+  /// Precomputed reciprocal `1 / dz` when [stepZ] is `true`, otherwise `0.0`.
+  final double invDz;
+
+  /// Ray parameter distance between consecutive X grid planes.
+  final double deltaX;
+
+  /// Ray parameter distance between consecutive Y grid planes.
+  final double deltaY;
+
+  /// Ray parameter distance between consecutive Z grid planes.
+  final double deltaZ;
+
+  /// Whether [dx] is strictly positive.
+  final bool posX;
+
+  /// Whether [dy] is strictly positive.
+  final bool posY;
+
+  /// Whether [dz] is strictly positive.
+  final bool posZ;
 
   /// Returns flat `(y * depth + z) * width + x` of the first occupied cell hit,
   /// or `-1` on miss. Allocates zero objects.

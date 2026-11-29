@@ -12,10 +12,17 @@ abstract interface class VoxelEditor implements VoxelQuery {
 
 /// Flow timing and horizontal spread distance for one liquid kind.
 class LiquidRule {
+  /// Creates a liquid flow rule with [flowingId], step [period] in seconds,
+  /// and maximum horizontal [reach] in cells.
   const LiquidRule({required this.flowingId, required this.period, required this.reach});
 
+  /// Block ID written when this liquid spreads into a new cell.
   final int flowingId;
+
+  /// Time interval in seconds between simulation steps for this liquid kind.
   final double period;
+
+  /// Maximum horizontal flow distance in cells from a source or waterfall.
   final int reach;
 }
 
@@ -28,10 +35,13 @@ typedef LiquidContact = int? Function(int kind, bool source, int touching);
 /// and swaps pre-allocated frontier sets across ticks to avoid per-step `IVec3`
 /// and `Set` churn.
 class LiquidFlow {
+  /// Creates a liquid simulator using block [table], per-kind [rules], and an
+  /// enterability predicate [canEnter].
   LiquidFlow({required this.table, required this.rules, required this.canEnter, this.contact, this.budget = 400})
     : _timers = List<double>.filled(rules.length, 0.0),
       _due = List<bool>.filled(rules.length, false);
 
+  /// Sentinel distance value indicating a flowing cell has no known source.
   static const int unknown = 99;
 
   // Web-safe 50-bit cell packing: Y in 0..511 (9 bits), biased X & Z in 0..1048575 (20 bits each).
@@ -54,11 +64,22 @@ class LiquidFlow {
   static const List<int> _dx4 = [1, -1, 0, 0];
   static const List<int> _dz4 = [0, 0, 1, -1];
 
+  /// Block definition table used to inspect liquid kinds, sources, and solidity.
   final VoxelBlockTable table;
+
+  /// Flow rules indexed by liquid kind.
   final List<LiquidRule> rules;
+
+  /// Predicate returning whether flowing liquid may displace the given block ID.
   final bool Function(int id) canEnter;
+
+  /// Optional reaction callback invoked when two distinct liquid kinds touch.
   final LiquidContact? contact;
+
+  /// Maximum number of queued liquid cells processed per [tick] call.
   final int budget;
+
+  /// Whether liquid simulation updates and [touch] enqueues are active.
   bool enabled = true;
 
   LinkedHashSet<int> _queue = LinkedHashSet<int>();
@@ -67,13 +88,18 @@ class LiquidFlow {
   final List<double> _timers;
   final List<bool> _due;
 
+  /// Cumulative number of block modifications applied by this simulator.
   int get updates => _updates;
   int _updates = 0;
 
+  /// Number of liquid cells currently queued for processing.
   int get pending => _queue.length;
 
+  /// Returns the tracked flow distance from a source for [cell], or [fallback]
+  /// if untracked.
   int distOf(IVec3 cell, [int fallback = 0]) => _dist[_pack(cell.x, cell.y, cell.z)] ?? fallback;
 
+  /// Clears all queued frontier cells and tracked flow distances.
   void clear() {
     _queue.clear();
     _nextQueue.clear();

@@ -29,9 +29,16 @@ class NetConnection {
         .listen(
           (line) {
             if (line.isEmpty) return;
-            final decoded = jsonDecode(line);
+            final Object? decoded;
+            try {
+              decoded = jsonDecode(line);
+            } on FormatException {
+              unawaited(close());
+              return;
+            }
             if (decoded is! Map<String, Object?>) {
-              throw FormatException('a message is a JSON object', line);
+              unawaited(close());
+              return;
             }
             final h = _handler;
             if (h == null) {
@@ -105,11 +112,10 @@ class NetConnection {
 
   /// Closes the connection.
   Future<void> close() async {
-    await _sub.cancel();
-    // Its future is [Socket.done], whose error the constructor handles.
-    unawaited(socket.close());
-    await _flushed;
-    socket.destroy();
     _close();
+    await _sub.cancel();
+    unawaited(socket.close());
+    socket.destroy();
+    await _flushed;
   }
 }

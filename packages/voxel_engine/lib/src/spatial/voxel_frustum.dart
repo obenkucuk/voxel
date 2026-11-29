@@ -6,6 +6,8 @@ import 'package:vector_math/vector_math.dart' as vm;
 /// Conservative camera and directional-shadow interest volume. This does not
 /// claim occlusion by other voxels; cavities and rear-facing casters stay safe.
 final class VoxelFrustum {
+  /// Creates a SIMD-accelerated frustum and directional shadow caster volume
+  /// from camera [frustum] and [lightTravel] direction.
   factory VoxelFrustum(vm.Frustum frustum, vm.Vector3 lightTravel) {
     final p0 = frustum.plane0, p1 = frustum.plane1, p2 = frustum.plane2;
     final p3 = frustum.plane3, p4 = frustum.plane4, p5 = frustum.plane5;
@@ -74,6 +76,8 @@ final class VoxelFrustum {
   final Float32x4 _nx1, _ny1, _nz1, _c1, _absNx1, _absNy1, _absNz1;
   final Float64List _slopes;
 
+  /// Whether the axis-aligned box with [center] and [half] extents, expanded
+  /// by [padding], intersects or lies inside the view frustum.
   @pragma('vm:prefer-inline')
   @pragma('dart2js:tryInline')
   @pragma('wasm:prefer-inline')

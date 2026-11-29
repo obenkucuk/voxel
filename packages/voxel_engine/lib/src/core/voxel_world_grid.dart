@@ -7,12 +7,16 @@ import 'voxel_model.dart';
 /// Signed 51-bit packed chunk key (`17` bits/axis with bias `65536`, safe on
 /// both 64-bit native VMs and 53-bit JS numbers; valid chunk range `-65536..65535`).
 extension type const SignedPackedChunkKey(int raw) {
+  /// Minimum signed chunk coordinate representable per axis (`-65536`).
   static const int minCoord = -65536;
+
+  /// Maximum signed chunk coordinate representable per axis (`65535`).
   static const int maxCoord = 65535;
   static const int _bias = 65536;
   static const int _stride = 131072; // 1 << 17
   static const int _strideSq = _stride * _stride;
 
+  /// Packs signed chunk coordinates `([cx], [cy], [cz])` into a 51-bit key.
   @pragma('vm:prefer-inline')
   @pragma('dart2js:tryInline')
   @pragma('wasm:prefer-inline')
@@ -24,11 +28,19 @@ extension type const SignedPackedChunkKey(int raw) {
     return SignedPackedChunkKey((cx + _bias) + ((cy + _bias) + (cz + _bias) * _stride) * _stride);
   }
 
+  /// Packs a signed [ChunkKey] record into a 51-bit key.
   factory SignedPackedChunkKey.fromKey(ChunkKey key) => SignedPackedChunkKey.fromCoords(key.x, key.y, key.z);
 
+  /// Unpacked signed chunk X coordinate.
   int get x => (raw % _stride) - _bias;
+
+  /// Unpacked signed chunk Y coordinate.
   int get y => ((raw ~/ _stride) % _stride) - _bias;
+
+  /// Unpacked signed chunk Z coordinate.
   int get z => (raw ~/ _strideSq) - _bias;
+
+  /// Unpacks this key into a [ChunkKey] record.
   ChunkKey get toChunkKey => (x: x, y: y, z: z);
 }
 
@@ -39,6 +51,7 @@ extension type const SignedPackedChunkKey(int raw) {
 /// ring window around active chunks alongside an overflow table so scattered
 /// coordinates never clobber live chunks.
 final class VoxelWorldGrid implements VoxelGridReader {
+  /// Creates a streaming world grid with a toroidal ring of [ringSize] × [ringSize] × [sectionsY] chunks.
   VoxelWorldGrid({int ringSize = 32, int sectionsY = 8, this.minChunkY = 0})
     : assert(ringSize > 0 && (ringSize & (ringSize - 1)) == 0, 'ringSize must be a power of two.'),
       assert(sectionsY > 0),
@@ -53,6 +66,8 @@ final class VoxelWorldGrid implements VoxelGridReader {
   final int _ringSize;
   final int _ringMask;
   final int _sectionsY;
+
+  /// Lowest chunk Y index stored directly in the toroidal ring window.
   final int minChunkY;
   final List<VoxelChunk?> _ring;
   final List<int> _ringKeys;
@@ -67,9 +82,16 @@ final class VoxelWorldGrid implements VoxelGridReader {
   int _maxCy = -1;
   int _maxCz = -1;
 
+  /// Horizontal width and depth of the toroidal ring window in chunks.
   int get ringSize => _ringSize;
+
+  /// Vertical height of the toroidal ring window in chunks.
   int get sectionsY => _sectionsY;
+
+  /// Number of currently loaded non-empty chunks across the ring and overflow table.
   int get loadedChunkCount => _loadedChunkCount;
+
+  /// Coordinates of all currently loaded chunks.
   Iterable<ChunkKey> get chunkKeys => _activeKeys.values;
 
   @override
@@ -113,6 +135,7 @@ final class VoxelWorldGrid implements VoxelGridReader {
   @pragma('wasm:prefer-inline')
   VoxelChunkReader? chunkAt(int cx, int cy, int cz) => _chunkAt(cx, cy, cz);
 
+  /// Whether a chunk is loaded at chunk coordinates `([cx], [cy], [cz])`.
   bool hasChunk(int cx, int cy, int cz) => _chunkAt(cx, cy, cz) != null;
 
   @pragma('vm:prefer-inline')
@@ -286,8 +309,10 @@ final class VoxelWorldGrid implements VoxelGridReader {
 
 /// [VoxelQuery] view over a [VoxelWorldGrid] paired with a [VoxelBlockTable].
 final class VoxelWorldQuery implements VoxelQuery {
+  /// Creates a [VoxelQuery] view pairing [grid] with [table].
   const VoxelWorldQuery(this.grid, this.table);
 
+  /// Underlying streaming world grid queried for cell IDs.
   final VoxelWorldGrid grid;
 
   @override

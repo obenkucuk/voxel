@@ -43,18 +43,26 @@ List<VoxelMeshPart> _meshRegionWithScratch(VoxelMeshJob job, _CompositeScratch s
 /// Actual source/halo values are compared, so skipped jobs, replacements and
 /// unknown edits cannot leave stale geometry. Output buffers never alias cache.
 final class VoxelMesher {
+  /// Creates a stateful voxel mesher with an LRU cache bounded by
+  /// [maxCachedBytes] and [maxCachedRegions].
   VoxelMesher({this.maxCachedBytes = 8 * 1024 * 1024, this.maxCachedRegions = 8})
     : _cache = LruCache<int, _RegionMeshCache>(
         maxEntries: maxCachedRegions,
         maxBytes: maxCachedBytes,
         sizeOf: (entry) => entry.bytes,
       );
-  final int maxCachedBytes, maxCachedRegions;
+
+  /// Maximum estimated memory in bytes retained by the incremental region cache.
+  final int maxCachedBytes;
+
+  /// Maximum number of regions retained in the incremental region cache.
+  final int maxCachedRegions;
   final _scratch = _CompositeScratch();
   final LruCache<int, _RegionMeshCache> _cache;
   final LinkedHashSet<int> _recent = LinkedHashSet();
   int _full = 0, _incremental = 0, _slices = 0;
 
+  /// Diagnostic counters describing cache occupancy and build statistics.
   Map<String, int> get measurementStats => {
     'mesherCachedRegions': _cache.length,
     'mesherCacheBytesEstimate': _cache.bytes,
@@ -63,6 +71,8 @@ final class VoxelMesher {
     'mesherRebuiltRoundedSlices': _slices,
   };
 
+  /// Meshes [job], incrementally rebuilding only dirty slices when a compatible
+  /// cached region snapshot is available.
   List<VoxelMeshPart> mesh(VoxelMeshJob job) {
     final regionKey = PackedChunkKey.fromKey(job.region).raw;
     var entry = _cache.take(regionKey);
@@ -102,6 +112,7 @@ final class VoxelMesher {
     return parts;
   }
 
+  /// Evicts all cached region snapshots and recent-access history.
   void clear() {
     _cache.clear();
     _recent.clear();

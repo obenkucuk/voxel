@@ -1,5 +1,6 @@
 /// Authored camera framing, independent of rendering and game settings.
 final class VoxelViewPreset {
+  /// Creates an authored camera framing preset.
   const VoxelViewPreset({
     this.verticalSpan = 24,
     this.azimuth = -0.55,
@@ -17,7 +18,14 @@ final class VoxelViewPreset {
 
   /// World units visible vertically across the complete scene viewport.
   final double verticalSpan;
-  final double azimuth, elevation;
+
+  /// Initial horizontal orbit angle in radians.
+  final double azimuth;
+
+  /// Initial vertical orbit elevation angle in radians.
+  final double elevation;
+
+  /// Camera target offset from the scene center in scene units.
   final ({double x, double y, double z}) targetOffset;
 
   /// Full camera orientation, including roll, when authored independently of

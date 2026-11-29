@@ -9,6 +9,8 @@ import 'trees.dart';
 /// Cached flood-fill-pruned [VoxelPrefab] tree archetype and its local horizontal
 /// footprint relative to the stump `(0, 0, 0)`.
 final class TreePrefabArchetype {
+  /// Creates a cached tree archetype with its baked [prefab] and horizontal
+  /// bounds `[minDx]..[maxDx]` and `[minDz]..[maxDz]`.
   const TreePrefabArchetype({
     required this.prefab,
     required this.minDx,
@@ -17,10 +19,19 @@ final class TreePrefabArchetype {
     required this.maxDz,
   });
 
+  /// Baked tree prefab with role indices (`roleLog`, `roleLeaves`, `roleVines`).
   final VoxelPrefab prefab;
+
+  /// Minimum X offset from the stump in blocks.
   final int minDx;
+
+  /// Maximum X offset from the stump in blocks.
   final int maxDx;
+
+  /// Minimum Z offset from the stump in blocks.
   final int minDz;
+
+  /// Maximum Z offset from the stump in blocks.
   final int maxDz;
 }
 
@@ -28,9 +39,16 @@ final class TreePrefabArchetype {
 /// `(TreeShape, height, variant)`, avoiding per-tree 3D flood-fills and
 /// `TreeCanvas` buffer allocations during chunk generation.
 final class TreePrefabCache {
+  /// Prefab palette role index representing trunk and branch log blocks.
   static const int roleLog = 1;
+
+  /// Prefab palette role index representing canopy leaf blocks.
   static const int roleLeaves = 2;
+
+  /// Prefab palette role index representing hanging vine blocks.
   static const int roleVines = 3;
+
+  /// Number of deterministic variants cached per `(TreeShape, height)` pair.
   static const int variantCount = 32;
   static const TreeBlocks _roleBlocks = TreeBlocks(log: roleLog, leaves: roleLeaves, vines: roleVines);
 

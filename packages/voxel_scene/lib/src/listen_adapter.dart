@@ -9,6 +9,7 @@ flutter.Listenable asFlutterListenable(listen.Listenable source) => source.asFlu
 /// Bridges pure-Dart `package:listen` [listen.Listenable]s (such as
 /// `VoxelDocument`) to Flutter's [flutter.Listenable] widget rebuild contracts.
 extension ListenFlutterAdapter on listen.Listenable {
+  /// A cached Flutter [flutter.Listenable] adapter backed by this listenable.
   flutter.Listenable get asFlutterListenable => _bridgeCache[this] ??= _ListenFlutterBridge(this);
 }
 

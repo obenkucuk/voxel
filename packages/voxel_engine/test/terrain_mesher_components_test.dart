@@ -150,5 +150,61 @@ void main() {
       expect(scratch.sky[terrainCellIndex(0, 0, 0)], terrainMaxLight);
       expect(scratch.glow[terrainCellIndex(0, 0, 0)], 0);
     });
+
+    test('16^3 section skipping matches full scan bit-for-bit and skips enclosed opaque/empty sections', () {
+      final table = VoxelBlockTable([
+        const VoxelBlockDef(shape: BlockShape.cube, solid: false, opaque: false, r: 0, g: 0, b: 0), // 0 air
+        const VoxelBlockDef(shape: BlockShape.cube, solid: true, opaque: true, r: 0.5, g: 0.5, b: 0.5), // 1 stone
+        const VoxelBlockDef(shape: BlockShape.cube, solid: true, opaque: true, r: 0.3, g: 0.7, b: 0.2), // 2 grass
+        const VoxelBlockDef(
+          shape: BlockShape.cube,
+          solid: true,
+          opaque: true,
+          emission: 15,
+          r: 1,
+          g: 0.9,
+          b: 0.4,
+        ), // 3 glowstone (opaque emitter — must NOT be skipped!)
+      ]);
+
+      final vol = Uint8List(ChunkSize.volume);
+      // Sections 0..2 (y=0..47): solid stone underground
+      // Section 3 (y=48..63): surface at y=50, empty above
+      // Section 4 (y=64..79): completely empty
+      // Section 5 (y=80..95): floating island at y=84 so topY >= 84 forces section 4 to be skipped as empty
+      for (var z = 0; z < ChunkSize.sizeZ; z++) {
+        for (var x = 0; x < ChunkSize.sizeX; x++) {
+          for (var y = 0; y < 50; y++) {
+            vol[ChunkSize.index(x, y, z)] = 1;
+          }
+          vol[ChunkSize.index(x, 50, z)] = 2;
+        }
+      }
+      vol[ChunkSize.index(8, 84, 8)] = 2;
+      // Place an opaque glowstone block in section 1 (y=20) — section 1 must NOT be skipped.
+      vol[ChunkSize.index(5, 20, 5)] = 3;
+
+      final ring = List<Uint8List?>.filled(9, vol);
+      final mesher = table.mesher(lighting: true);
+
+      ChunkMesher.skipSections = false;
+      final reference = mesher.buildPacked(0, 0, ring);
+      expect(mesher.lastSkippedSections, 0);
+
+      ChunkMesher.skipSections = true;
+      final optimized = mesher.buildPacked(0, 0, ring);
+      // Sections 0, 2 (enclosed stone) and section 4 (empty below floating block) = 3 skipped!
+      expect(mesher.lastSkippedSections, 3);
+
+      expect(optimized.solidQuads, reference.solidQuads);
+      expect(optimized.liquidQuads, reference.liquidQuads);
+      expect(optimized.cutoutQuads, reference.cutoutQuads);
+      expect(optimized.glowQuads, reference.glowQuads);
+      expect(optimized.sky, reference.sky);
+      expect(optimized.block, reference.block);
+      expect(optimized.aoVerts, reference.aoVerts);
+      expect(optimized.minY, reference.minY);
+      expect(optimized.maxY, reference.maxY);
+    });
   });
 }

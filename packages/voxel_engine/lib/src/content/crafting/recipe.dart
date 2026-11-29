@@ -42,11 +42,19 @@ class RecipeBook {
   }
 
   /// Uses up the ingredients and adds the result; false (and nothing
-  /// changed) when something is missing.
+  /// changed) when something is missing or the result does not fit.
   bool craft(Recipe recipe, Inventory inventory) {
     if (!canCraft(recipe, inventory)) return false;
+    final removed = <MapEntry<String, int>>[];
     for (final e in recipe.ingredients.entries) {
       inventory.remove(e.key, e.value);
+      removed.add(e);
+    }
+    if (inventory.roomFor(recipe.result, recipe.count) < recipe.count) {
+      for (final e in removed) {
+        inventory.add(e.key, e.value);
+      }
+      return false;
     }
     inventory.add(recipe.result, recipe.count);
     return true;

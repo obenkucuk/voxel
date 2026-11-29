@@ -9,7 +9,7 @@ import 'package:vector_math/vector_math.dart' as vm;
 import 'package:voxel_engine/core.dart';
 import 'package:voxel_engine/meshing.dart';
 
-import 'voxel_gpu_buffers.dart';
+import '../scene/voxel_gpu_buffers.dart';
 
 /// Compact resident records expanded by a custom vertex stage. Standard PBR
 /// shading, depth and shadows continue through Flutter Scene.
@@ -43,6 +43,7 @@ class VoxelGeometry {
     return useProxy ? _shadowProxySelection : MeshDrawSelection.all;
   }
 
+  /// Loads and caches the shared [VoxelGeometry] shader library.
   static Future<VoxelGeometry> load() => _shared ??= _load().catchError((Object error, StackTrace stack) {
     _shared = null;
     Error.throwWithStackTrace(error, stack);
@@ -78,6 +79,8 @@ class VoxelGeometry {
       ),
     ],
   );
+
+  /// Vertex layout for instanced rounded-box voxel geometry.
   static const roundedVertexLayout = VertexLayoutDescriptor(
     buffers: [
       VertexBufferDescriptor(
@@ -101,15 +104,20 @@ class VoxelGeometry {
   );
   static bool _isBox(VoxelMeshKind kind) => kind == VoxelMeshKind.roundedCubes;
 
+  /// Updates the bevel corner [radius] on [geometry] if it is a voxel batch.
   void setCornerRadius(Geometry geometry, double radius) {
     if (geometry is _VoxelBatch) geometry.radius = radius;
   }
 
+  /// Returns the rounded-box draw selector for [geometry], or `null` if not
+  /// applicable.
   MeshDrawSelector? drawSelectorFor(Geometry geometry) =>
       geometry is _VoxelBatch && geometry.kind == VoxelMeshKind.roundedCubes ? geometry.drawSelector : null;
 
+  /// Advances the GPU record store frame counter to reclaim retired buffers.
   void advanceFrame() => _recordStore.advanceFrame();
 
+  /// Releases any pooled GPU buffer lease owned by [geometry].
   void releaseGeometry(Geometry geometry) {
     if (geometry is _VoxelBatch) {
       _recordStore.release(geometry._lease);
@@ -117,6 +125,7 @@ class VoxelGeometry {
     }
   }
 
+  /// Releases pooled GPU buffer leases for all primitives under [node].
   void releaseNode(Node node) {
     for (final child in node.children) {
       final mesh = child.mesh;
@@ -127,8 +136,11 @@ class VoxelGeometry {
     }
   }
 
+  /// Trims unused pooled GPU buffers down to at most [maxBytes].
   void trimBufferPool({int maxBytes = 4 * 1024 * 1024}) => _recordStore.trim(maxBytes: maxBytes);
 
+  /// Uploads [part] and creates a renderable [Geometry] with optional corner
+  /// [radius].
   Geometry create(VoxelMeshPart part, {double radius = 0}) {
     final rounded = _isBox(part.kind);
     final uploaded = _recordStore.uploadPart(part);

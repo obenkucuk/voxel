@@ -26,20 +26,29 @@ final class _Worker {
 /// - **per-worker LRU column revision caching**, eliding transfer of unchanged
 ///   32 KB neighbour column volumes across remeshes and adjacent chunks.
 final class ChunkWorkerPool implements RevisionAwareChunkJobs {
+  /// Creates a worker pool with [config] and [workers] isolates (defaulting to
+  /// [defaultWorkers]).
+  ///
+  /// Throws an [ArgumentError] if [workers] is less than `1`.
   ChunkWorkerPool(this.config, {int? workers}) : workers = workers ?? defaultWorkers {
     if (this.workers < 1) {
       throw ArgumentError.value(this.workers, 'workers', 'Expected at least 1 worker');
     }
   }
 
+  /// Recommended worker count derived from [Platform.numberOfProcessors].
   static int get defaultWorkers => workersFor(Platform.numberOfProcessors);
 
+  /// Computes the recommended worker count for a machine with [cores] CPUs.
   static int workersFor(int cores) => math.max(1, cores * 2 ~/ 3);
 
   /// Max cached `32 KB` columns held per worker isolate (`8 MB` per worker).
   static const int maxCachedColumnsPerWorker = 256;
 
+  /// Startup configuration passed to each spawned worker isolate.
   final ChunkWorkerConfig config;
+
+  /// Number of worker isolates managed by this pool.
   final int workers;
 
   final List<_Worker> _workers = [];
@@ -54,12 +63,16 @@ final class ChunkWorkerPool implements RevisionAwareChunkJobs {
   int _columnCacheHits = 0;
   int _columnCacheMisses = 0;
 
+  /// Number of neighbour column transfers skipped via per-worker revision hits.
   int get columnCacheHits => _columnCacheHits;
+
+  /// Number of neighbour column transfers sent due to cache misses or updates.
   int get columnCacheMisses => _columnCacheMisses;
 
   /// Deterministic spatial shard index in `0 ..< workers` for chunk `(cx, cz)`.
   int shardForChunk(int cx, int cz) => (((cx * 73856093) ^ (cz * 83492791)) & 0x7fffffff) % _workers.length;
 
+  /// Spawns all worker isolates and waits for each to report ready.
   Future<void> start() async {
     _inbox.listen(_onReply);
     _exits.listen(_onExit);
@@ -198,8 +211,10 @@ final class ChunkWorkerPool implements RevisionAwareChunkJobs {
     );
   }
 
+  /// Number of generation and meshing jobs currently awaiting worker replies.
   int get inflight => _waiting.length;
 
+  /// Terminates all worker isolates, closes ports, and cancels in-flight jobs.
   void dispose() {
     if (_disposed) return;
     _disposed = true;

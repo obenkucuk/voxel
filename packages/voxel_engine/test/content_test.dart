@@ -174,6 +174,13 @@ void main() {
       expect(inv.countOf('iron_ore'), 0);
       expect(inv.countOf('coal'), 1);
       expect(inv.countOf('iron_bar'), 1);
+
+      // Full inventory with no room for result refuses craft without losing ingredients
+      final tight = Inventory(capacity: 1, stackSize: (_) => 2);
+      tight.add('log', 2);
+      expect(book.craft(planks, tight), isFalse);
+      expect(tight.countOf('log'), 2);
+      expect(tight.countOf('planks'), 0);
     });
   });
 

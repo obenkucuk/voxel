@@ -100,11 +100,21 @@ abstract final class VoxelBoxModel {
 
 /// Flat mesh buffers emitted by [VoxelBoxModel.arrays].
 class VoxelModelArrays {
+  /// Creates flat mesh buffers from [faces] quads and their vertex/index arrays.
   const VoxelModelArrays(this.faces, this.positions, this.normals, this.colors, this.indices);
 
+  /// Number of emitted quad faces.
   final int faces;
+
+  /// Interleaved `x, y, z` vertex positions (`faces * 12` floats).
   final Float32List positions;
+
+  /// Interleaved `nx, ny, nz` vertex normals (`faces * 12` floats).
   final Float32List normals;
+
+  /// Interleaved linear `r, g, b, a` vertex colors (`faces * 16` floats).
   final Float32List colors;
+
+  /// Triangle vertex indices (`faces * 6` integers).
   final Int32List indices;
 }

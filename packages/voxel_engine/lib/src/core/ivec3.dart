@@ -45,14 +45,22 @@ final class IVec3 {
   /// Four horizontal face-adjacent unit offsets (+X, -X, +Z, -Z).
   static const List<IVec3> fourHorizontal = [IVec3(1, 0, 0), IVec3(-1, 0, 0), IVec3(0, 0, 1), IVec3(0, 0, -1)];
 
+  /// X coordinate in integer cells.
   final int x;
+
+  /// Y coordinate in integer cells.
   final int y;
+
+  /// Z coordinate in integer cells.
   final int z;
 
+  /// Returns the component-wise sum of this vector and [other].
   IVec3 operator +(IVec3 other) => IVec3(x + other.x, y + other.y, z + other.z);
 
+  /// Returns the component-wise difference between this vector and [other].
   IVec3 operator -(IVec3 other) => IVec3(x - other.x, y - other.y, z - other.z);
 
+  /// Returns this vector scaled component-wise by [k].
   IVec3 operator *(int k) => IVec3(x * k, y * k, z * k);
 
   /// Euclidean length from `(0, 0, 0)`.

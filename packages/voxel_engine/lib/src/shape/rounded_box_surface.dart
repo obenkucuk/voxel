@@ -9,6 +9,7 @@ import 'rounded_box_template.dart';
 /// Facet directions do not depend on a positive radius, so derive them once.
 final roundedBoxSurface = RoundedBoxSurface._();
 
+/// Faceted convex surface representation of [roundedBoxTemplate] for ray intersection and projection.
 final class RoundedBoxSurface {
   factory RoundedBoxSurface._() {
     final vertices = roundedBoxTemplate.vertices;
@@ -84,6 +85,8 @@ final class RoundedBoxSurface {
     double end,
   ) => intersectRay(origin[0], origin[1], origin[2], direction[0], direction[1], direction[2], radius, start, end);
 
+  /// Intersects a ray from `([x], [y], [z])` in direction `([dx], [dy], [dz])`
+  /// against the rounded unit cube of bevel [radius] within `[start, end]`.
   ({int axis, int sign, double distance})? intersectRay(
     double x,
     double y,

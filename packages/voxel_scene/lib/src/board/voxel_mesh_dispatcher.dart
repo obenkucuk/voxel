@@ -12,6 +12,7 @@ import 'voxel_upload_queue.dart';
 /// Schedules mesh jobs onto [VoxelWorker] with concurrency caps, edit
 /// coalescing, stale-job discard tracking, and backpressure awareness.
 final class VoxelMeshDispatcher {
+  /// Creates a mesh dispatcher for scheduling region jobs on [worker].
   VoxelMeshDispatcher({
     required this.model,
     required this.worker,
@@ -24,23 +25,52 @@ final class VoxelMeshDispatcher {
     required this.clock,
   });
 
+  /// The voxel model providing region chunk data.
   final VoxelModel model;
+
+  /// The worker isolate that builds voxel meshes.
   final VoxelWorker worker;
+
+  /// The palette mapping voxel material IDs to packed render colors.
   final Map<int, int> renderColors;
+
+  /// Minimum interval between consecutive dispatches for recently edited regions.
   final Duration editCoalesceInterval;
+
+  /// The renderer configuration controlling dispatch and upload limits.
   final VoxelRendererConfig config;
+
+  /// Profiling counters updated during job setup and completion.
   final VoxelRendererProfile profile;
+
+  /// Priority queue of dirty regions awaiting meshing.
   final VoxelRegionHeap queue;
+
+  /// Queue of completed mesh uploads waiting for GPU commit.
   final VoxelUploadQueue uploads;
+
+  /// Monotonic clock used for edit coalescing timestamps.
   final Stopwatch clock;
 
+  /// Whether the dispatcher is in initial parallel preparation mode.
   bool preparing = false;
+
+  /// The highest worker concurrency level enabled for this session.
   int peakConcurrency = 1;
+
+  /// The number of mesh jobs currently executing on [worker].
   int inFlightJobs = 0;
+
+  /// The cumulative number of completed jobs discarded as stale.
   int discardedJobs = 0;
 
+  /// Whether at least one mesh job is currently in flight.
   bool get busy => inFlightJobs > 0;
+
+  /// The maximum number of concurrent worker jobs allowed.
   int get concurrency => preparing ? 2 : 1;
+
+  /// The maximum number of ready and in-flight meshes permitted.
   int get readyMeshLimit => preparing ? config.maxPreparationMeshes : config.maxReadyMeshes;
 
   /// Enables initial parallel preparation when the model has enough regions.

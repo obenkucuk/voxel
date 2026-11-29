@@ -4,6 +4,8 @@ import '../core/voxel_model.dart';
 /// Separates conservative region membership from a mesh's actual input halo.
 /// New/removed regions still use [regions]; existing meshes can use [affects].
 final class VoxelMeshInvalidation {
+  /// Computes the set of mesh regions and optional precise cell list affected
+  /// by [change] in [model].
   VoxelMeshInvalidation(VoxelModel model, VoxelChange change)
     : _cells = _preciseCells(model, change),
       regions = {
@@ -14,6 +16,8 @@ final class VoxelMeshInvalidation {
                 (x: x, y: y, z: z),
       };
 
+  /// Conservative set of region keys overlapping the dirty chunks and their
+  /// 1-cell border halo.
   final Set<ChunkKey> regions;
   final List<VoxelCell>? _cells;
 

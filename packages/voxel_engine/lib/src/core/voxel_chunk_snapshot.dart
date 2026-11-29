@@ -6,6 +6,8 @@ import 'voxel_chunk.dart';
 /// no mutation maps or palette bookkeeping are retained in the worker.
 final class VoxelChunkSnapshot implements VoxelChunkReader {
   VoxelChunkSnapshot._(this.byteLength);
+
+  /// Backing snapshot payload length in bytes.
   final int byteLength;
   int _uniform = 0;
   bool _fullySolid = false;
@@ -54,6 +56,7 @@ final class VoxelChunkSnapshot implements VoxelChunkReader {
     return _occupancy = VoxelChunkOccupancy(cells, coarse4);
   }
 
+  /// Decodes a read-only snapshot view from wire-format [bytes] produced by [VoxelChunk.snapshotBytes].
   factory VoxelChunkSnapshot.decode(Uint8List bytes) {
     if (bytes.length < 12 || bytes.length % 4 != 0) {
       throw const FormatException('Invalid chunk snapshot size.');

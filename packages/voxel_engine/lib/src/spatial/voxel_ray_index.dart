@@ -6,8 +6,10 @@ import '../core/voxel_model.dart';
 
 /// Geometry-only occupancy hierarchy for skipping empty rounded facade spans.
 final class VoxelRayIndex {
+  /// Creates a lazily populated occupancy ray index over [model].
   VoxelRayIndex(this.model);
 
+  /// Backing voxel model whose chunk occupancy hierarchies are cached.
   final VoxelModel model;
   final BoundedChunkTable<_ChunkMask> _chunks = BoundedChunkTable(width: 0, height: 0, depth: 0);
   // One lazily allocated page per visited 16x16 group of projection tiles.
@@ -16,9 +18,14 @@ final class VoxelRayIndex {
   int _width = -1, _height = -1, _depth = -1;
   int _buildCount = 0;
 
+  /// Number of chunks with cached hierarchical occupancy masks.
   int get cachedChunkCount => _chunks.length;
+
+  /// Total byte size of cached occupancy masks and projection depth pages.
   int get payloadBytes =>
       _depthPages.length * 256 * 4 + _chunks.values.fold<int>(0, (sum, chunk) => sum + chunk.bits.lengthInBytes);
+
+  /// Cumulative number of chunk occupancy masks built by this index.
   int get buildCount => _buildCount;
 
   /// Mutable cursor belongs to one ray; cached masks are immutable snapshots.
@@ -138,6 +145,8 @@ final class _ChunkMask {
   }
 }
 
+/// Per-ray cursor caching the active chunk mask for hierarchical empty-span
+/// skipping and front-depth tile queries.
 final class VoxelRayCursor {
   VoxelRayCursor._(this._index);
   final VoxelRayIndex _index;
@@ -158,6 +167,7 @@ final class VoxelRayCursor {
     return _mask;
   }
 
+  /// Side length in voxels of each cached front-depth projection tile.
   static const projectionSide = 6;
 
   /// Conservative frontmost source layer for this tile, or -1 for empty.

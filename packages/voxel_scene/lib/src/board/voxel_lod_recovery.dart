@@ -5,10 +5,13 @@ import 'voxel_renderer_config.dart';
 
 /// Adaptive LOD pressure-bias and quiet-headroom recovery state machine.
 final class VoxelLodRecovery {
+  /// Creates an LOD recovery controller using [config].
   VoxelLodRecovery({required this.config});
 
+  /// The renderer configuration controlling budgets and recovery delays.
   final VoxelRendererConfig config;
 
+  /// The current adaptive LOD bias applied under memory pressure.
   int bias = 0;
   bool _ready = false;
   bool _recovering = false;
@@ -16,6 +19,7 @@ final class VoxelLodRecovery {
   int? _blockedBytes;
   Timer? _timer;
 
+  /// Whether a quiet-headroom recovery probe is ready to be consumed.
   bool get ready => _ready;
 
   /// Consumes a pending quiet-headroom recovery probe when conditions still hold.
@@ -84,11 +88,13 @@ final class VoxelLodRecovery {
     });
   }
 
+  /// Cancels any pending recovery timer and clears the ready flag.
   void cancel() {
     _timer?.cancel();
     _timer = null;
     _ready = false;
   }
 
+  /// Disposes the recovery controller and cancels any active timer.
   void dispose() => cancel();
 }

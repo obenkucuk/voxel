@@ -8,6 +8,7 @@ import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 /// `shaders/terrain.frag` for voxel lighting, per-cell `VoxelTint`, and
 /// emission mixing while preserving Flutter Scene shadows, ambient, and fog.
 class TerrainMaterial extends PhysicallyBasedMaterial {
+  /// Creates a lit terrain material with the given [emissionMix] factor.
   TerrainMaterial({this.emissionMix = 0.5}) {
     final lib = _library;
     if (lib == null) return;
@@ -19,6 +20,7 @@ class TerrainMaterial extends PhysicallyBasedMaterial {
     setRadianceCubeFragmentShader(_cubeShader);
   }
 
+  /// Asset key for the precompiled terrain shader bundle.
   static const String asset = 'packages/voxel_scene/assets/shaders/terrain.shaderbundle';
   static gpu.ShaderLibrary? _library;
 
@@ -38,7 +40,7 @@ class TerrainMaterial extends PhysicallyBasedMaterial {
   static Future<void> loadLibrary() async {
     if (_library != null) return;
     final lib = await gpu.loadShaderLibraryAsync(asset);
-    for (final name in const ['TerrainFragment', 'TerrainCubeFragment', 'TerrainVertex']) {
+    for (final name in const ['TerrainFragment', 'TerrainCubeFragment', 'TerrainVertex', 'TerrainDepthVertex']) {
       if (lib == null || lib[name] == null) {
         throw Exception(
           '$asset does not contain compatible $name shaders; recompile with `fvm dart tool/build_shaders.dart`',
@@ -48,7 +50,10 @@ class TerrainMaterial extends PhysicallyBasedMaterial {
     _library = lib;
   }
 
+  /// Multiplier applied to sky-light illumination in the terrain fragment shader.
   double skyIntensity = 1.0;
+
+  /// Blend factor controlling emissive voxel light contribution.
   double emissionMix;
 
   gpu.Shader? _shader;

@@ -7,10 +7,17 @@ import '../shape/block_collision.dart';
 
 /// A voxel raycast hit: cell, entered face normal, and ray distance parameter.
 final class RayHit {
+  /// Creates a raycast hit record for [block] entered through [normal] at
+  /// ray [distance].
   const RayHit(this.block, this.normal, this.distance);
 
+  /// Integer coordinates of the hit voxel cell.
   final IVec3 block;
+
+  /// Outward unit normal of the cell face entered by the ray.
   final IVec3 normal;
+
+  /// Distance parameter along the ray from its origin to the hit point.
   final double distance;
 }
 

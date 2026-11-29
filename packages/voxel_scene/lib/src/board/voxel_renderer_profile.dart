@@ -4,20 +4,43 @@ import 'voxel_region_heap.dart';
 
 /// Preparation and frame-upload profiling counters for `VoxelRenderer`.
 final class VoxelRendererProfile {
+  /// Creates a profiling counter set initialized to the current timestamp.
   VoxelRendererProfile() : startMicros = preparationNowMicros();
 
+  /// Start timestamp in microseconds when profiling began.
   final int startMicros;
+
+  /// Cumulative CPU time spent syncing regions, in microseconds.
   int regionSyncMicros = 0;
+
+  /// Cumulative CPU time spent building worker mesh jobs, in microseconds.
   int jobSetupMicros = 0;
+
+  /// Cumulative wall-clock round-trip time for worker mesh jobs, in microseconds.
   int jobWallMicros = 0;
+
+  /// Cumulative queue wait time before uploads start, in microseconds.
   int uploadWaitMicros = 0;
+
+  /// Cumulative wait time between sliced upload frames, in microseconds.
   int uploadSliceWaitMicros = 0;
+
+  /// Cumulative CPU time spent creating GPU geometry during uploads, in microseconds.
   int uploadCpuMicros = 0;
+
+  /// Total number of mesh jobs dispatched to the worker.
   int dispatches = 0;
+
+  /// Total number of frame upload slices executed.
   int uploadSlices = 0;
+
+  /// Number of upload slices that completed without uploading additional parts.
   int emptyCompletions = 0;
+
+  /// Timestamp in microseconds of the most recent committed region mesh.
   int lastCommitMicros = 0;
 
+  /// Exports the collected preparation counters as a telemetry map.
   Map<String, Object?> toStatsMap() => {
     'preparationProfiling': voxelPreparationProfiling,
     'preparationRegionSyncCpuMs': regionSyncMicros / 1000,

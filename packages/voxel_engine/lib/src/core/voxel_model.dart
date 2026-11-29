@@ -10,7 +10,10 @@ import 'voxel_box_model.dart';
 import 'voxel_chunk.dart';
 export 'voxel_chunk.dart';
 
+/// Integer voxel cell coordinate `(x, y, z)`.
 typedef VoxelCell = ({int x, int y, int z});
+
+/// Integer chunk coordinate `(x, y, z)` in 16-cell chunk space.
 typedef ChunkKey = ({int x, int y, int z});
 
 /// Zero-cost 51-bit packed chunk coordinate key (17 bits/axis, safe on both
@@ -20,64 +23,103 @@ extension type const PackedChunkKey(int raw) {
   static const _stride = 131072; // 1 << 17
   static const _strideSq = _stride * _stride;
 
+  /// Packs non-negative chunk coordinates `([cx], [cy], [cz])` into a 51-bit key.
   @pragma('vm:prefer-inline')
   @pragma('dart2js:tryInline')
   @pragma('wasm:prefer-inline')
   factory PackedChunkKey.fromCoords(int cx, int cy, int cz) => PackedChunkKey(cx + (cy + cz * _stride) * _stride);
 
+  /// Packs a [ChunkKey] record into a 51-bit key.
   @pragma('vm:prefer-inline')
   @pragma('dart2js:tryInline')
   @pragma('wasm:prefer-inline')
   factory PackedChunkKey.fromKey(ChunkKey key) => PackedChunkKey.fromCoords(key.x, key.y, key.z);
 
+  /// Unpacked chunk X coordinate.
   @pragma('vm:prefer-inline')
   @pragma('dart2js:tryInline')
   @pragma('wasm:prefer-inline')
   int get x => raw % _stride;
 
+  /// Unpacked chunk Y coordinate.
   @pragma('vm:prefer-inline')
   @pragma('dart2js:tryInline')
   @pragma('wasm:prefer-inline')
   int get y => (raw ~/ _stride) % _stride;
 
+  /// Unpacked chunk Z coordinate.
   @pragma('vm:prefer-inline')
   @pragma('dart2js:tryInline')
   @pragma('wasm:prefer-inline')
   int get z => raw ~/ _strideSq;
 
+  /// Unpacks this key into a [ChunkKey] record.
   @pragma('vm:prefer-inline')
   @pragma('dart2js:tryInline')
   @pragma('wasm:prefer-inline')
   ChunkKey get toChunkKey => (x: x, y: y, z: z);
 }
 
+/// Summary of chunks, cells, and structural flags affected by a [VoxelModel] mutation.
 class VoxelChange {
+  /// Creates a change record describing affected [chunks], optional [cells], and structural flags.
   const VoxelChange({this.chunks = const {}, this.cells, this.resized = false, this.reset = false});
+
+  /// Chunk keys touched by this mutation.
   final Set<ChunkKey> chunks;
 
   /// Complete changed-cell list when known; null requires chunk-wide updates.
   /// Every cell must belong to [chunks]. Producers cap this at [maxTrackedCells]
   /// and use null for larger transactions rather than retaining a bulk edit.
   final List<VoxelCell>? cells;
+
+  /// Maximum number of individual cells retained in [cells] before falling back to chunk-wide updates.
   static const maxTrackedCells = 64;
+
+  /// Whether the model dimensions changed.
   final bool resized;
+
+  /// Whether the model contents were cleared or wholesale replaced.
   final bool reset;
+
+  /// Whether this change represents a no-op with no affected chunks or flags.
   bool get isEmpty => chunks.isEmpty && !resized && !reset;
 }
 
 /// Read-only chunked voxel grid contract shared by [VoxelModel],
 /// [VoxelWorldGrid], and worker snapshot mirrors during raycasting.
 abstract interface class VoxelGridReader {
+  /// Inclusive minimum X cell coordinate of the grid bounds.
   int get minX;
+
+  /// Inclusive minimum Y cell coordinate of the grid bounds.
   int get minY;
+
+  /// Inclusive minimum Z cell coordinate of the grid bounds.
   int get minZ;
+
+  /// Exclusive maximum X cell coordinate of the grid bounds.
   int get maxX;
+
+  /// Exclusive maximum Y cell coordinate of the grid bounds.
   int get maxY;
+
+  /// Exclusive maximum Z cell coordinate of the grid bounds.
   int get maxZ;
+
+  /// Grid extent along the X axis in cells.
   int get width;
+
+  /// Grid extent along the Y axis in cells.
   int get height;
+
+  /// Grid extent along the Z axis in cells.
   int get depth;
+
+  /// Returns a read-only view of the chunk at [key], or `null` if empty/unloaded.
   VoxelChunkReader? chunkReader(ChunkKey key);
+
+  /// Returns a read-only view of the chunk at `([cx], [cy], [cz])`, or `null` if empty/unloaded.
   VoxelChunkReader? chunkAt(int cx, int cy, int cz);
 }
 
@@ -169,6 +211,7 @@ class VoxelModel implements VoxelGridReader {
   static VoxelModelArrays? arrays(Map<IVec3, Vector3> voxels, double scale, [Vector3? origin]) =>
       VoxelBoxModel.arrays(voxels, scale, origin);
 
+  /// Creates an empty bounded voxel model of size `[width] × [height] × [depth]`.
   VoxelModel({required int width, required int height, required int depth})
     : _width = width,
       _height = height,
@@ -197,6 +240,8 @@ class VoxelModel implements VoxelGridReader {
   @override
   int get depth => _depth;
   int _blockCount = 0;
+
+  /// Total number of occupied blocks currently in the model.
   int get blockCount => _blockCount;
   int _revision = 0;
   int _lastNonRemovalRevision = 0;
@@ -219,6 +264,7 @@ class VoxelModel implements VoxelGridReader {
     });
   }
 
+  /// Returns the durability of the block at `([x], [y], [z])`, or `0` if empty.
   int durabilityAt(int x, int y, int z) {
     if (colorAt(x, y, z) == 0) return 0;
     final overrides = _durabilityOverrides;
@@ -231,6 +277,9 @@ class VoxelModel implements VoxelGridReader {
     }
   }
 
+  /// Sets the durability of an occupied block at `([x], [y], [z])` to [value].
+  ///
+  /// Returns `true` if the block was occupied and its durability changed.
   bool setDurability(int x, int y, int z, int value) {
     _validateDurability(value);
     final previous = durabilityAt(x, y, z);
@@ -262,10 +311,19 @@ class VoxelModel implements VoxelGridReader {
   @pragma('wasm:prefer-inline')
   VoxelChunk? _chunkAtCoords(int cx, int cy, int cz) => _chunks.at(cx, cy, cz);
 
+  /// Number of allocated non-empty chunks in the model.
   int get chunkCount => _chunks.length;
+
+  /// Coordinates of all allocated chunks in the model.
   Iterable<ChunkKey> get chunkKeys => _chunks.packedKeys.map((raw) => PackedChunkKey(raw).toChunkKey);
+
+  /// Whether an allocated chunk exists at [key].
   bool hasChunk(ChunkKey key) => hasChunkAt(key.x, key.y, key.z);
+
+  /// Whether an allocated chunk exists at chunk coordinates `([cx], [cy], [cz])`.
   bool hasChunkAt(int cx, int cy, int cz) => _chunkAtCoords(cx, cy, cz) != null;
+
+  /// Whether the chunk at [key] exists and has every cell occupied.
   bool isChunkFullySolid(ChunkKey key) => _chunkAtCoords(key.x, key.y, key.z)?.isFullySolid ?? false;
 
   /// Live read-only access for a synchronous scan; reacquire after model edits.
@@ -278,18 +336,24 @@ class VoxelModel implements VoxelGridReader {
   /// Source revision, including storage compaction; compare reader identity too
   /// because removing and recreating a chunk starts a new revision sequence.
   int? chunkRevision(ChunkKey key) => chunkRevisionAt(key.x, key.y, key.z);
+
+  /// Source revision of the chunk at `([cx], [cy], [cz])`, or `null` if absent.
   int? chunkRevisionAt(int cx, int cy, int cz) => _chunkAtCoords(cx, cy, cz)?.revision;
 
   /// Sparse entries retain insertion order; other storage scans local indices.
   bool chunkHasSortedEntries(ChunkKey key) => chunkHasSortedEntriesAt(key.x, key.y, key.z);
+
+  /// Whether the chunk at `([cx], [cy], [cz])` iterates cells in local-index order.
   bool chunkHasSortedEntriesAt(int cx, int cy, int cz) =>
       _chunkAtCoords(cx, cy, cz)?.storageMode != VoxelStorageMode.sparse;
 
+  /// Compacts the backing storage of the chunk at [key], if allocated.
   void compactChunk(ChunkKey key) {
     if (key.x < 0 || key.y < 0 || key.z < 0) return;
     _chunkAtCoords(key.x, key.y, key.z)?.compact();
   }
 
+  /// Diagnostic summary of allocated chunk counts, storage modes, and payload bytes.
   Map<String, Object> get storageStats {
     final modes = {for (final mode in VoxelStorageMode.values) mode.name: 0};
     var bytes = 0;
@@ -306,18 +370,22 @@ class VoxelModel implements VoxelGridReader {
     }
   }
 
+  /// Whether cell `([x], [y], [z])` lies within the model bounds.
   @pragma('vm:prefer-inline')
   @pragma('dart2js:tryInline')
   @pragma('wasm:prefer-inline')
   bool contains(int x, int y, int z) => x >= 0 && x < width && y >= 0 && y < height && z >= 0 && z < depth;
 
+  /// Returns the [ChunkKey] containing cell `([x], [y], [z])`.
   static ChunkKey chunkOf(int x, int y, int z) => (x: x >> 4, y: y >> 4, z: z >> 4);
 
+  /// Returns the 12-bit chunk-local cell index for `([x], [y], [z])`.
   @pragma('vm:prefer-inline')
   @pragma('dart2js:tryInline')
   @pragma('wasm:prefer-inline')
   static int localIndex(int x, int y, int z) => (x & 15) | ((z & 15) << 4) | ((y & 15) << 8);
 
+  /// Returns the packed ARGB color at `([x], [y], [z])`, or `0` if empty or out of bounds.
   @pragma('vm:prefer-inline')
   @pragma('dart2js:tryInline')
   @pragma('wasm:prefer-inline')
@@ -371,6 +439,7 @@ class VoxelModel implements VoxelGridReader {
     return geometryChanged || durabilityChanged;
   }
 
+  /// Paints every cell in [cells] with [color] and returns the resulting [VoxelChange].
   VoxelChange paint(Iterable<VoxelCell> cells, int color) {
     final changed = <ChunkKey>{};
     List<VoxelCell>? tracked = <VoxelCell>[];
@@ -445,6 +514,7 @@ class VoxelModel implements VoxelGridReader {
     return VoxelChange(chunks: changed, resized: true);
   }
 
+  /// Removes all blocks and durability overrides from the model.
   VoxelChange clear() {
     if (_chunks.isEmpty) return const VoxelChange();
     _chunks.clear();
@@ -478,10 +548,12 @@ class VoxelModel implements VoxelGridReader {
     return VoxelChange(reset: true, resized: resized);
   }
 
+  /// Fills the entire horizontal layer [y] with [color].
   VoxelChange fillLayer(int y, int color) {
     return fillLayerRows(y, color, 0, depth);
   }
 
+  /// Fills rows `[firstZ, endZ)` of horizontal layer [y] with [color].
   VoxelChange fillLayerRows(int y, int color, int firstZ, int endZ) {
     if (y < 0 || y >= height) return const VoxelChange();
     final changed = <ChunkKey>{};
@@ -493,12 +565,14 @@ class VoxelModel implements VoxelGridReader {
     return VoxelChange(chunks: changed);
   }
 
+  /// Compacts the backing storage of every allocated chunk in the model.
   void compact() {
     for (final chunk in _chunks.values) {
       chunk.compact();
     }
   }
 
+  /// Lazily iterates over all occupied `(x, y, z, color)` blocks in the model.
   Iterable<({int x, int y, int z, int color})> get blocks sync* {
     for (final entry in _chunks.entries) {
       final key = PackedChunkKey(entry.key);
@@ -567,6 +641,7 @@ class VoxelIndexedWriter {
     return List.unmodifiable(_buffers.keys);
   }
 
+  /// Writes [paletteIndex] at `([x], [y], [z])`, skipping transparent entries.
   void add(int x, int y, int z, int paletteIndex) {
     if (_closed) throw StateError('Indexed voxel writer is closed.');
     final color = _palette[paletteIndex];

@@ -8,12 +8,20 @@ import '../core/voxel_render_shape.dart';
 
 /// Traversal cost and hazard policy for [Pathfinder].
 class PathCosts {
+  /// Creates a pathfinding cost policy with optional [avoid] predicate,
+  /// [liquidCost], and [floorCost] callback.
   const PathCosts({this.avoid = _never, this.liquidCost = 3.0, this.floorCost = _one});
 
+  /// Default policy with no avoided blocks, uniform floor cost, and liquid cost `3.0`.
   static const PathCosts plain = PathCosts();
 
+  /// Predicate returning `true` for block IDs a walker must not step into.
   final bool Function(int block) avoid;
+
+  /// Step cost applied when wading through a liquid cell.
   final double liquidCost;
+
+  /// Callback returning the step cost for walking over the given floor block ID.
   final double Function(int floor) floorCost;
 
   static bool _never(int block) => false;
@@ -22,7 +30,10 @@ class PathCosts {
 
 /// Reusable A* grid pathfinder over a [VoxelQuery] volume.
 class Pathfinder {
+  /// Maximum vertical drop in cells a walker may step down in one move.
   static const int maxDrop = 3;
+
+  /// Default maximum number of A* nodes expanded per [find] query.
   static const int defaultMaxNodes = 600;
 
   static const List<int> _dx = [1, -1, 0, 0];

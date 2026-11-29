@@ -8,16 +8,29 @@ import 'terrain_quad_record.dart';
 /// Lowered top height of a surface liquid cell with no matching liquid above.
 const double terrainLiquidTop = 0.875;
 
-/// Bit flags packed into per-face greedy merge keys.
+/// Greedy merge key bit marking a lowered surface liquid face.
 const int terrainKeyLowered = 1 << 24;
+
+/// Greedy merge key bit routing a face to the liquid pass.
 const int terrainKeyLiquid = 1 << 25;
+
+/// Greedy merge key bit marking an occupied face entry.
 const int terrainKeyPresent = 1 << 26;
 
-/// Axis mapping tables indexed by face `0..5` (`+Y, -Y, +X, -X, +Z, -Z`).
+/// Normal axis index (`0` = X, `1` = Y, `2` = Z) for each face `0..5`
+/// (`+Y, -Y, +X, -X, +Z, -Z`).
 const List<int> terrainNormalAxis = [1, 1, 0, 0, 2, 2];
+
+/// Tangent U axis index for each face `0..5`.
 const List<int> terrainUAxis = [0, 0, 2, 2, 0, 0];
+
+/// Tangent V axis index for each face `0..5`.
 const List<int> terrainVAxis = [2, 2, 1, 1, 1, 1];
+
+/// Chunk dimensions along each axis `[X, Y, Z]`.
 const List<int> terrainAxisSize = [ChunkSize.sizeX, ChunkSize.sizeY, ChunkSize.sizeZ];
+
+/// Flat array index strides along each axis `[X, Y, Z]`.
 const List<int> terrainAxisStride = [1, ChunkSize.sizeX * ChunkSize.sizeZ, ChunkSize.sizeX];
 
 /// Corner offsets (`4 × xyz`) for each of the 6 unit-cube faces.
@@ -41,10 +54,16 @@ int terrainAxis3(int axis, int x, int y, int z) => axis == 0 ? x : (axis == 1 ? 
 
 /// Mutable per-chunk accumulators reused across builds with zero allocation.
 final class TerrainMeshStats {
+  /// Number of vertices with non-maximal ambient occlusion (`ao < 3`).
   int aoVerts = 0;
+
+  /// Minimum Y coordinate among all emitted quads in the current build.
   double minQuadY = double.infinity;
+
+  /// Maximum Y coordinate among all emitted quads in the current build.
   double maxQuadY = double.negativeInfinity;
 
+  /// Resets all accumulators to their initial empty state.
   @pragma('vm:prefer-inline')
   @pragma('dart2js:tryInline')
   @pragma('wasm:prefer-inline')
@@ -54,6 +73,7 @@ final class TerrainMeshStats {
     maxQuadY = double.negativeInfinity;
   }
 
+  /// Expands [minQuadY] and [maxQuadY] to include the vertical range `[y0, y1]`.
   @pragma('vm:prefer-inline')
   @pragma('dart2js:tryInline')
   @pragma('wasm:prefer-inline')

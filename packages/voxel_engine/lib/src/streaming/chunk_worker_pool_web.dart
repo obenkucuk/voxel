@@ -11,19 +11,29 @@ import 'chunk_worker_config.dart';
 /// Web-safe fallback [ChunkWorkerPool] implementing [RevisionAwareChunkJobs]
 /// without `dart:io` or `dart:isolate`.
 final class ChunkWorkerPool implements RevisionAwareChunkJobs {
+  /// Creates a web fallback worker pool with [config] and logical [workers]
+  /// count (defaulting to [defaultWorkers]).
+  ///
+  /// Throws an [ArgumentError] if [workers] is less than `1`.
   ChunkWorkerPool(this.config, {int? workers}) : workers = workers ?? defaultWorkers {
     if (this.workers < 1) {
       throw ArgumentError.value(this.workers, 'workers', 'Expected at least 1 worker');
     }
   }
 
+  /// Default logical worker count on web platforms (`1`).
   static int get defaultWorkers => 1;
 
+  /// Computes the recommended worker count for a machine with [cores] CPUs.
   static int workersFor(int cores) => math.max(1, cores * 2 ~/ 3);
 
+  /// Maximum number of cached column revisions tracked by the pool.
   static const int maxCachedColumnsPerWorker = 256;
 
+  /// Startup configuration used to create the generator and mesher.
   final ChunkWorkerConfig config;
+
+  /// Configured logical worker count.
   final int workers;
 
   ChunkGenerator? _generator;
@@ -36,12 +46,19 @@ final class ChunkWorkerPool implements RevisionAwareChunkJobs {
   int _columnCacheHits = 0;
   int _columnCacheMisses = 0;
 
+  /// Number of neighbour column revision lookups that hit the LRU cache.
   int get columnCacheHits => _columnCacheHits;
+
+  /// Number of neighbour column revision lookups that missed the LRU cache.
   int get columnCacheMisses => _columnCacheMisses;
+
+  /// Number of asynchronous chunk jobs currently queued or executing.
   int get inflight => _inflight;
 
+  /// Deterministic spatial shard index in `0 ..< workers` for chunk `([cx], [cz])`.
   int shardForChunk(int cx, int cz) => (((cx * 73856093) ^ (cz * 83492791)) & 0x7fffffff) % workers;
 
+  /// Initializes the local generator and mesher instances.
   Future<void> start() async {
     if (_disposed) throw const ChunkJobCancelled('worker pool disposed');
     _generator = config.generator();
@@ -97,6 +114,7 @@ final class ChunkWorkerPool implements RevisionAwareChunkJobs {
     });
   }
 
+  /// Marks the pool as disposed and clears cached column revisions.
   void dispose() {
     _disposed = true;
     _started = false;

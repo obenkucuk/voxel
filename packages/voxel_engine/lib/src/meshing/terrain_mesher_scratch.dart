@@ -8,14 +8,37 @@ const int terrainPad = 16;
 
 /// Power-of-two 64×64 horizontal slice width with 1-cell sentinel walls at 0 and 49.
 const int terrainPx = 64;
+
+/// Bit shift corresponding to [terrainPx] (`1 << 6 == 64`).
 const int terrainPxShift = 6;
+
+/// Bit shift corresponding to [terrainLayer] (`1 << 12 == 4096`).
 const int terrainLayerShift = 12; // 64 * 64 = 4096
+
+/// Number of cells in a single horizontal 64×64 scratch layer.
 const int terrainLayer = terrainPx * terrainPx;
+
+/// Total cell count of the 64×64×128 padded scratch volume.
 const int terrainPadVolume = terrainLayer * ChunkSize.sizeY;
+
+/// Starting index of the highest horizontal layer in the padded scratch volume.
 const int terrainLimitCell = (ChunkSize.sizeY - 1) << terrainLayerShift;
+
+/// Sentinel block ID placed along the scratch border walls to stop BFS reads.
 const int terrainSentinelId = 255;
+
+/// Maximum sky or block light level (`0..15`).
 const int terrainMaxLight = 15;
+
+/// Built-in block shape code for liquid cells.
 const int terrainShapeLiquid = 2;
+
+/// Section flag indicating a `16³` vertical section contains only air.
+const int terrainSectionEmpty = 1;
+
+/// Section flag indicating every cell in a `16³` vertical section is a
+/// skippable opaque cube.
+const int terrainSectionAllSkippableOpaque = 2;
 
 /// Shift-addressed index into the 64×64×128 padded terrain scratch volume.
 @pragma('vm:prefer-inline')
@@ -63,8 +86,11 @@ double srgbByteToLinear(int c) {
 /// Growable uint32 buffer reused across chunk builds on a worker isolate.
 final class TerrainQuadBuffer {
   Uint32List _data = Uint32List(4096 * 3);
+
+  /// Number of `uint32` words currently stored in this buffer.
   int length = 0;
 
+  /// Appends a 3-word (`w0`, `w1`, `w2`) packed quad record to this buffer.
   @pragma('vm:prefer-inline')
   @pragma('dart2js:tryInline')
   @pragma('wasm:prefer-inline')
@@ -80,8 +106,10 @@ final class TerrainQuadBuffer {
     length += 3;
   }
 
+  /// Returns an exact-length copy of the accumulated `uint32` quad words.
   Uint32List take() => length == 0 ? Uint32List(0) : _data.sublist(0, length);
 
+  /// Resets [length] to zero without releasing the backing array.
   void clear() => length = 0;
 }
 
@@ -97,6 +125,7 @@ final class TerrainMesherScratch {
     required this.sliceActive,
     required this.visVisited,
     required this.visQueue,
+    required this.sectionFlags,
   });
 
   static TerrainMesherScratch? _shared;
@@ -124,15 +153,34 @@ final class TerrainMesherScratch {
       sliceActive: Uint8List(6 * ChunkSize.sizeY),
       visVisited: Uint32List(128),
       visQueue: Int16List(4096),
+      sectionFlags: Uint8List(8),
     );
   }
 
+  /// Padded 64×64×128 block ID volume including 1-cell sentinel walls.
   final Uint8List blocks;
+
+  /// Padded 64×64×128 sky light volume (`0..15`).
   final Uint8List sky;
+
+  /// Padded 64×64×128 block light volume (`0..15`).
   final Uint8List glow;
+
+  /// BFS work queue for light propagation.
   final Int32List queue;
+
+  /// Per-face-direction greedy merge key grids for the center chunk.
   final List<Int32List> faces;
+
+  /// Flags marking which slices in [faces] contain at least one pending face.
   final Uint8List sliceActive;
+
+  /// Bitset tracking visited cells during per-section visibility flood-fills.
   final Uint32List visVisited;
+
+  /// BFS queue used by per-section visibility flood-fills.
   final Int16List visQueue;
+
+  /// Per-section (`0..7`) summary bitflags such as [terrainSectionEmpty].
+  final Uint8List sectionFlags;
 }

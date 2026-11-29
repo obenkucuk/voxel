@@ -13,24 +13,46 @@ import 'voxel_renderer_profile.dart';
 
 /// Budgeted GPU upload queue and backpressure controller for `VoxelRenderer`.
 final class VoxelUploadQueue {
+  /// Creates an upload queue using [geometry], [config], and [profile].
   VoxelUploadQueue({required this.geometry, required this.config, required this.profile});
 
+  /// The voxel geometry factory used to allocate and release GPU buffers.
   final VoxelGeometry geometry;
+
+  /// The renderer configuration controlling upload budgets and byte ceilings.
   final VoxelRendererConfig config;
+
+  /// Profiling counters updated during upload slicing and commits.
   final VoxelRendererProfile profile;
 
   final ListQueue<VoxelUpload> _uploads = ListQueue<VoxelUpload>();
 
+  /// Total GPU bytes across all currently queued uploads.
   int pendingBytes = 0;
+
+  /// Peak value reached by [pendingBytes].
   int peakPendingBytes = 0;
+
+  /// Peak number of simultaneous uploads held in the queue.
   int peakReadyMeshes = 0;
+
+  /// Number of uploads rejected due to ready-mesh backpressure.
   int backpressureDrops = 0;
+
+  /// Peak resident plus in-progress uploaded mesh bytes observed.
   int peakMeshBytes = 0;
+
+  /// Whether the queue is currently applying backpressure to job dispatch.
   bool backpressured = false;
   double? _uploadUsPerByte;
 
+  /// Whether there are no staged uploads waiting in the queue.
   bool get isEmpty => _uploads.isEmpty;
+
+  /// The number of staged uploads currently in the queue.
   int get length => _uploads.length;
+
+  /// The currently queued [VoxelUpload] entries in FIFO order.
   Iterable<VoxelUpload> get entries => _uploads;
 
   /// Net byte delta of all queued uploads relative to their currently resident regions.
