@@ -1,6 +1,8 @@
 import 'dart:collection';
 import 'dart:typed_data';
 
+import 'package:collection/collection.dart';
+
 import '../codec/edit_delta_codec.dart';
 import '../core/chunk_size.dart';
 import '../core/ivec3.dart';
@@ -102,7 +104,7 @@ final class ChunkStreamer implements VoxelQuery {
   int _remeshesQueued = 0;
 
   final Set<ChunkPos> _meshed = {};
-  final List<ChunkPos> _pending = [];
+  final QueueList<ChunkPos> _pending = QueueList();
   final Set<ChunkPos> _pendingSet = {};
   ChunkPos _center = (x: 999999, z: 999999);
 
@@ -183,7 +185,7 @@ final class ChunkStreamer implements VoxelQuery {
     _pending.sort((a, b) => d2(a).compareTo(d2(b)));
     for (var i = remeshes.length - 1; i >= 0; i--) {
       final p = remeshes[i];
-      if (_pendingSet.add(p)) _pending.insert(0, p);
+      if (_pendingSet.add(p)) _pending.addFirst(p);
     }
     for (final pos in _meshed.toList()) {
       if ((pos.x - _center.x).abs() > unloadRadius || (pos.z - _center.z).abs() > unloadRadius) _unload(pos);
@@ -391,7 +393,7 @@ final class ChunkStreamer implements VoxelQuery {
     if (!_chunks.containsKey(pos) || !_meshed.contains(pos)) return;
     if (_meshInflight.contains(pos) || _surfaceReady.containsKey(pos)) _remeshAgain.add(pos);
     if (_pendingSet.add(pos)) {
-      _pending.insert(0, pos);
+      _pending.addFirst(pos);
       _remeshesQueued += 1;
     }
   }

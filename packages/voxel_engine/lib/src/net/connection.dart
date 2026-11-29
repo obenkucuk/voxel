@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -55,7 +56,7 @@ class NetConnection {
   late final Future<void> _flushed;
   final Completer<void> _done = Completer<void>();
   void Function(NetMessage message)? _handler;
-  final List<NetMessage> _buffer = [];
+  final ListQueue<NetMessage> _buffer = ListQueue();
 
   /// Hands every message, in order, to [handler] from now on, the ones that
   /// arrived while no handler was set first. A later call replaces it; null
@@ -64,14 +65,14 @@ class NetConnection {
     _handler = handler;
     if (handler == null) return;
     while (_buffer.isNotEmpty && identical(_handler, handler)) {
-      handler(_buffer.removeAt(0));
+      handler(_buffer.removeFirst());
     }
   }
 
   /// The next message: waits for it, and holds the ones after it for the
   /// next [listen].
   Future<NetMessage> next() {
-    if (_buffer.isNotEmpty) return Future.value(_buffer.removeAt(0));
+    if (_buffer.isNotEmpty) return Future.value(_buffer.removeFirst());
     final c = Completer<NetMessage>();
     _handler = (m) {
       _handler = null;
