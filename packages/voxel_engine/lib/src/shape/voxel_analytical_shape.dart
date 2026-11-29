@@ -103,7 +103,7 @@ final class VoxelAnalyticalShape {
     );
   }
 
-  /// Compact union of axis-aligned boxes (`Gate`, `Snake`, `tKey`, compound obstacles).
+  /// Compact union of axis-aligned boxes (compound obstacles / multi-box colliders).
   factory VoxelAnalyticalShape.boxes(List<vm.Aabb3> boxes) {
     assert(boxes.isNotEmpty);
     if (boxes.length == 1) return VoxelAnalyticalShape.box(boxes.first);
@@ -139,20 +139,6 @@ final class VoxelAnalyticalShape {
       0.0,
       coords,
     );
-  }
-
-  /// Seamless extruded T-key union: head bar `[x0..x0+1, z0..z3]` + optional stem.
-  factory VoxelAnalyticalShape.tKey(vm.Aabb3 box, {required double pitch}) {
-    final x0 = box.min.x, x1 = x0 + 1.0, x2 = box.max.x;
-    final y0 = box.min.y, y1 = box.max.y;
-    final z0 = box.min.z, z1 = z0 + pitch, z2 = z1 + 1.0, z3 = box.max.z;
-    if (x2 <= x1 + 1e-9) {
-      return VoxelAnalyticalShape.box(box);
-    }
-    return VoxelAnalyticalShape.boxes([
-      vm.Aabb3.minMax(vm.Vector3(x0, y0, z0), vm.Vector3(x1, y1, z3)),
-      vm.Aabb3.minMax(vm.Vector3(x1, y0, z1), vm.Vector3(x2, y1, z2)),
-    ]);
   }
 
   VoxelAnalyticalShape._box(

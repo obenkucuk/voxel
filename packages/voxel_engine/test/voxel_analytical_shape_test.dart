@@ -86,9 +86,11 @@ void main() {
     }
   });
 
-  test('analytical tKey merges stem-head seam and preserves empty bounding corners', () {
-    final box = vm.Aabb3.minMax(vm.Vector3.zero(), vm.Vector3(4, 1, 3));
-    final shape = VoxelAnalyticalShape.tKey(box, pitch: 1);
+  test('compound boxes merge abutting seams and preserve empty bounding corners', () {
+    final shape = VoxelAnalyticalShape.boxes([
+      vm.Aabb3.minMax(vm.Vector3(0, 0, 0), vm.Vector3(1, 1, 3)),
+      vm.Aabb3.minMax(vm.Vector3(1, 0, 1), vm.Vector3(4, 1, 2)),
+    ]);
     expect(shape.rayEntry(vm.Vector3(2.5, -1, 0.5), vm.Vector3(0, 1, 0)), isNull);
     expect(shape.rayEntry(vm.Vector3(2.5, -1, 1.5), vm.Vector3(0, 1, 0)), closeTo(1.0, 1e-6));
     // Ray starting inside head travelling along stem exits at x = 4.0 cleanly (no seam stop at x = 1.0).
