@@ -1,12 +1,18 @@
-part of 'voxel_renderer.dart';
+import 'package:flutter_scene/scene.dart';
+import 'package:vector_math/vector_math.dart' as vm;
+import 'package:voxel_engine/core.dart';
+import 'package:voxel_engine/meshing.dart';
 
-final class _Region {
-  _Region(this.key) : packedKey = PackedChunkKey.fromKey(key).raw;
+/// Retained 32³ render region state tracked by `VoxelRenderer`.
+final class VoxelRegion {
+  VoxelRegion(this.key) : packedKey = PackedChunkKey.fromKey(key).raw;
+
   final ChunkKey key;
   final int packedKey;
   final center = vm.Vector3.zero();
   final half = vm.Vector3.zero();
   final boundCenter = vm.Vector3.zero();
+
   int step = 1, renderedStep = 0, revision = 0, bytes = 0, heapIndex = -1;
   int inFlightStep = 0;
   int lastDispatchedMicros = 0;
@@ -16,12 +22,14 @@ final class _Region {
   Node? node;
 }
 
-final class _Upload {
-  _Upload(this.region, this.revision, this.step, this.parts, this.bytes, this.queuedAt);
+/// Staged mesh upload sliced across frame budgets.
+final class VoxelUpload {
+  VoxelUpload(this.region, this.revision, this.step, this.parts, this.bytes, this.queuedAt);
+
   final int queuedAt;
   int lastYield = 0;
   bool started = false;
-  final _Region region;
+  final VoxelRegion region;
   final int revision, step, bytes;
   final List<VoxelMeshPart> parts;
   final node = Node();
@@ -31,9 +39,11 @@ final class _Upload {
 
 /// Indexed binary min-heap: O(log R) enqueue/update/pop, O(R) heapify.
 /// One queue entry per region prevents stale edit requests growing unbounded.
-final class _RegionHeap {
-  final List<_Region> _items = [];
+final class VoxelRegionHeap {
+  final List<VoxelRegion> _items = [];
+
   bool get isEmpty => _items.isEmpty;
+
   void clear() {
     for (final region in _items) {
       region.heapIndex = -1;
@@ -41,7 +51,7 @@ final class _RegionHeap {
     _items.clear();
   }
 
-  void rebuild(Iterable<_Region> regions) {
+  void rebuild(Iterable<VoxelRegion> regions) {
     clear();
     for (final region in regions) {
       region.heapIndex = _items.length;
@@ -52,7 +62,7 @@ final class _RegionHeap {
     }
   }
 
-  void put(_Region region) {
+  void put(VoxelRegion region) {
     if (region.inFlight) return;
     if (region.heapIndex < 0) {
       region.heapIndex = _items.length;
@@ -62,14 +72,14 @@ final class _RegionHeap {
     _down(region.heapIndex);
   }
 
-  _Region? pop() {
+  VoxelRegion? pop() {
     if (_items.isEmpty) return null;
     final region = _items.first;
     remove(region);
     return region;
   }
 
-  void remove(_Region region) {
+  void remove(VoxelRegion region) {
     final index = region.heapIndex;
     if (index < 0) return;
     final last = _items.removeLast();

@@ -6,37 +6,15 @@ import 'package:meta/meta.dart';
 import '../core/chunk_size.dart';
 import '../core/voxel_block_table.dart';
 import '../core/voxel_render_shape.dart';
+import 'terrain_light_solver.dart';
+import 'terrain_mesher_scratch.dart';
 import 'terrain_quad_record.dart';
+import 'terrain_visibility_builder.dart';
 
 @pragma('vm:prefer-inline')
 @pragma('dart2js:tryInline')
 @pragma('wasm:prefer-inline')
 int _axis3(int axis, int x, int y, int z) => axis == 0 ? x : (axis == 1 ? y : z);
-
-/// Growable uint32 buffer reused across chunk builds on a worker isolate.
-final class _U32 {
-  Uint32List _d = Uint32List(4096 * 3);
-  int length = 0;
-
-  @pragma('vm:prefer-inline')
-  @pragma('dart2js:tryInline')
-  @pragma('wasm:prefer-inline')
-  void addQuad(int w0, int w1, int w2) {
-    if (length + 3 > _d.length) {
-      final n = Uint32List(_d.length * 2);
-      n.setAll(0, _d);
-      _d = n;
-    }
-    _d[length] = w0;
-    _d[length + 1] = w1;
-    _d[length + 2] = w2;
-    length += 3;
-  }
-
-  Uint32List take() => length == 0 ? Uint32List(0) : _d.sublist(0, length);
-
-  void clear() => length = 0;
-}
 
 /// Alias highlighting this mesher's 12-byte open-world terrain pipeline.
 typedef TerrainChunkMesher = ChunkMesher;
@@ -60,18 +38,45 @@ extension VoxelBlockTableMesher on VoxelBlockTable {
 /// Work buffers (`64 × 64 × 128` light & block volume + sentinel walls) are
 /// isolate-local singletons so zero large allocations happen per chunk.
 final class ChunkMesher {
-  ChunkMesher({
+  factory ChunkMesher({
+    required Float32List palette,
+    required Uint8List shape,
+    required Uint8List opaque,
+    required Uint8List emission,
+    bool lighting = true,
+    List<VoxelRenderShape>? renderShapes,
+  }) {
+    final opaque256 = List<bool>.filled(256, true);
+    for (var i = 0; i < opaque.length && i < 255; i++) {
+      opaque256[i] = opaque[i] != 0;
+    }
+    final scratch = TerrainMesherScratch.shared();
+    return ChunkMesher._(
+      opaque256,
+      scratch,
+      TerrainLightSolver(opaque256: opaque256, shape: shape, emission: emission, lighting: lighting),
+      palette: palette,
+      shape: shape,
+      emission: emission,
+      lighting: lighting,
+      renderShapes: renderShapes,
+    );
+  }
+
+  ChunkMesher._(
+    this._opaque256,
+    this._scratch,
+    this._lightSolver, {
     required this.palette,
     required this.shape,
-    required Uint8List opaque,
     required this.emission,
-    this.lighting = true,
-    this.renderShapes,
-  }) : _opaque256 = List<bool>.filled(256, true) {
-    for (var i = 0; i < opaque.length && i < 255; i++) {
-      _opaque256[i] = opaque[i] != 0;
-    }
-  }
+    required this.lighting,
+    required this.renderShapes,
+  }) : _blocks = _scratch.blocks,
+       _sky = _scratch.sky,
+       _glow = _scratch.glow,
+       _faces = _scratch.faces,
+       _sliceActive = _scratch.sliceActive;
 
   /// Lowered top height of a surface liquid cell with no matching liquid above.
   static const double liquidTop = 0.875;
@@ -82,21 +87,11 @@ final class ChunkMesher {
   static const int _sizeX = ChunkSize.sizeX;
   static const int _sizeZ = ChunkSize.sizeZ;
   static const int _sizeY = ChunkSize.sizeY;
-  static const int _pad = 16;
-
-  // Power-of-two 64x64 horizontal slice with 1-cell sentinel border at index 0
-  // and index 49 (`x + 17 in [1..48]`) so BFS neighbors at +/-1, +/-64 never
-  // require X/Z bounds branches or modulo arithmetic.
-  static const int _px = 64;
-  static const int _pxShift = 6;
-  static const int _layerShift = 12; // 64 * 64 = 4096
-  static const int _layer = _px * _px;
-  static const int _padVolume = _layer * _sizeY;
-  static const int _limitCell = (_sizeY - 1) << _layerShift;
+  static const int _pxShift = terrainPxShift;
+  static const int _layerShift = terrainLayerShift;
   static const int _chunkVolume = ChunkSize.volume;
   static const int _air = 0;
-  static const int _sentinelId = 255;
-  static const int _maxLight = 15;
+  static const int _maxLight = terrainMaxLight;
 
   static const int _shapeCube = 0,
       _shapeCross = 1,
@@ -163,22 +158,17 @@ final class ChunkMesher {
   final bool lighting;
   final List<VoxelRenderShape>? renderShapes;
 
-  static Uint8List? _tBlocks, _tSky, _tGlow, _tVisVisited;
-  static Int32List? _tQueue;
-  static Int16List? _tVisQueue;
-  static List<Int32List>? _tFaces;
-  static Uint8List? _tSliceActive;
   static final Uint8List _aoMergeMask = _buildAoMergeMask();
 
-  Uint8List _blocks = Uint8List(0);
-  Uint8List _sky = Uint8List(0);
-  Uint8List _glow = Uint8List(0);
-  Int32List _queue = Int32List(0);
-  List<Int32List> _faces = const [];
-  Uint8List _sliceActive = Uint8List(0);
-  Uint8List _visVisited = Uint8List(0);
-  Int16List _visQueue = Int16List(0);
-  final List<int> _emitters = [];
+  final TerrainMesherScratch _scratch;
+  final TerrainLightSolver _lightSolver;
+  static const TerrainVisibilityBuilder _visibilityBuilder = TerrainVisibilityBuilder();
+
+  final Uint8List _blocks;
+  final Uint8List _sky;
+  final Uint8List _glow;
+  final List<Int32List> _faces;
+  final Uint8List _sliceActive;
 
   int _prevTopY = _sizeY - 1;
   int _topY = _sizeY - 1;
@@ -186,10 +176,10 @@ final class ChunkMesher {
   double _minQuadY = double.infinity;
   double _maxQuadY = double.negativeInfinity;
 
-  final _U32 _solidOut = _U32();
-  final _U32 _liquidOut = _U32();
-  final _U32 _cutoutOut = _U32();
-  final _U32 _glowOut = _U32();
+  final TerrainQuadBuffer _solidOut = TerrainQuadBuffer();
+  final TerrainQuadBuffer _liquidOut = TerrainQuadBuffer();
+  final TerrainQuadBuffer _cutoutOut = TerrainQuadBuffer();
+  final TerrainQuadBuffer _glowOut = TerrainQuadBuffer();
 
   int _lsi = _maxLight;
   int _lbi = 0;
@@ -218,15 +208,6 @@ final class ChunkMesher {
   ];
   static const List<int> _faceOffsets = [0, 1, 0, 0, -1, 0, 1, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, -1];
 
-  static const List<int> _visPairBit = [
-    -1, 0, 1, 2, 3, 4, // from 0 (-Y)
-    0, -1, 5, 6, 7, 8, // from 1 (+Y)
-    1, 5, -1, 9, 10, 11, // from 2 (-X)
-    2, 6, 9, -1, 12, 13, // from 3 (+X)
-    3, 7, 10, 12, -1, 14, // from 4 (-Z)
-    4, 8, 11, 13, 14, -1, // from 5 (+Z)
-  ];
-
   static Uint8List _buildAoMergeMask() {
     final table = Uint8List(6 * 256);
     for (var f = 0; f < 6; f++) {
@@ -254,42 +235,19 @@ final class ChunkMesher {
     return table;
   }
 
-  static int _p(int x, int y, int z) => (x + 17) | ((z + 17) << _pxShift) | (y << _layerShift);
-
-  static bool _outside(int x, int z) => x < -_pad || x >= _sizeX + _pad || z < -_pad || z >= _sizeZ + _pad;
-
-  void _bindBuffers() {
-    if (_tBlocks == null) {
-      final b = Uint8List(_padVolume);
-      for (var y = 0; y < _sizeY; y++) {
-        final base = y << _layerShift;
-        b.fillRange(base, base + 50, _sentinelId);
-        b.fillRange(base + 49 * _px, base + 49 * _px + 50, _sentinelId);
-        for (var rz = 1; rz <= 48; rz++) {
-          b[base + (rz << _pxShift)] = _sentinelId;
-          b[base + (rz << _pxShift) + 49] = _sentinelId;
-        }
-      }
-      _tBlocks = b;
-    }
-    _blocks = _tBlocks!;
-    _sky = _tSky ??= Uint8List(_padVolume);
-    _glow = _tGlow ??= Uint8List(_padVolume);
-    _queue = _tQueue ??= Int32List(_padVolume * 2);
-    _faces = _tFaces ??= [for (var f = 0; f < 6; f++) Int32List(_chunkVolume)];
-    _sliceActive = _tSliceActive ??= Uint8List(6 * _sizeY);
-    _visVisited = _tVisVisited ??= Uint8List(4096);
-    _visQueue = _tVisQueue ??= Int16List(4096);
-  }
+  @pragma('vm:prefer-inline')
+  @pragma('dart2js:tryInline')
+  @pragma('wasm:prefer-inline')
+  static int _p(int x, int y, int z) => terrainCellIndex(x, y, z);
 
   int _at(int x, int y, int z) {
-    if (y < 0 || y >= _sizeY || _outside(x, z)) return _air;
+    if (y < 0 || y >= _sizeY || terrainOutside(x, z)) return _air;
     return _blocks[_p(x, y, z)];
   }
 
   bool _opaqueAt(int x, int y, int z) {
     if (y < 0) return true;
-    if (y >= _sizeY || _outside(x, z)) return false;
+    if (y >= _sizeY || terrainOutside(x, z)) return false;
     return _opaque256[_blocks[_p(x, y, z)]];
   }
 
@@ -344,161 +302,6 @@ final class ChunkMesher {
     }
   }
 
-  void _computeLight() {
-    final clearLimit = math.max(_topY, _prevTopY);
-    final clearEnd = (clearLimit + 1) << _layerShift;
-    _glow.fillRange(0, clearEnd, 0);
-    _emitters.clear();
-
-    if (!lighting) {
-      _sky.fillRange(0, _padVolume, _maxLight);
-      return;
-    }
-
-    final activeTop = fullSkySeed ? _sizeY - 1 : _topY;
-    final seedEnd = (activeTop + 1) << _layerShift;
-    _sky.fillRange(0, seedEnd, 0);
-    if (seedEnd < _padVolume) {
-      _sky.fillRange(seedEnd, _padVolume, _maxLight);
-    }
-
-    var tail = 0;
-    for (var z = -_pad; z < _sizeZ + _pad; z++) {
-      for (var x = -_pad; x < _sizeX + _pad; x++) {
-        var level = _maxLight;
-        for (var y = activeTop; y >= 0; y--) {
-          final cell = _p(x, y, z);
-          final id = _blocks[cell];
-          if (id != _air) {
-            final e = id < emission.length ? emission[id] : 0;
-            if (e > 0) {
-              _glow[cell] = e;
-              _emitters.add(cell);
-            }
-            if (_opaque256[id]) {
-              level = 0;
-              continue;
-            }
-            if (shape[id] == _shapeLiquid) level = math.max(0, level - 2);
-          }
-          _sky[cell] = level;
-          if (fullSkySeed && level > 1) _queue[tail++] = cell;
-        }
-      }
-    }
-
-    if (!fullSkySeed) {
-      const hiX = _sizeX + _pad - 1;
-      const hiZ = _sizeZ + _pad - 1;
-      for (var y = 0; y <= _topY; y++) {
-        for (var z = -_pad; z <= hiZ; z++) {
-          var cell = _p(-_pad, y, z);
-          for (var x = -_pad; x <= hiX; x++, cell++) {
-            final level = _sky[cell];
-            if (level <= 1) continue;
-            final need = level - 1;
-            if ((x > -_pad && _sky[cell - 1] < need) ||
-                (x < hiX && _sky[cell + 1] < need) ||
-                (z > -_pad && _sky[cell - _px] < need) ||
-                (z < hiZ && _sky[cell + _px] < need)) {
-              _queue[tail++] = cell;
-            }
-          }
-        }
-      }
-    }
-
-    _spread(_sky, tail);
-    if (_emitters.isNotEmpty) {
-      tail = 0;
-      for (final c in _emitters) {
-        _queue[tail++] = c;
-      }
-      _spread(_glow, tail);
-    }
-  }
-
-  /// Branch-reduced 64x64x128 shift-addressed light propagation.
-  /// Horizontal bounds are enforced by `_opaque256[_sentinelId] == true` in 1 load.
-  void _spread(Uint8List light, int tail) {
-    final blocks = _blocks;
-    final opaque = _opaque256;
-    final shapes = shape;
-    final queue = _queue;
-    final queueCap = queue.length;
-    for (var head = 0; head < tail; head++) {
-      final cell = queue[head];
-      final level = light[cell];
-      if (level <= 1) continue;
-      final dec1 = level - 1;
-
-      // +X
-      var n = cell + 1;
-      var nid = blocks[n];
-      if (!opaque[nid]) {
-        final nextLevel = shapes[nid] == _shapeLiquid ? level - 2 : dec1;
-        if (light[n] < nextLevel) {
-          light[n] = nextLevel;
-          if (tail < queueCap) queue[tail++] = n;
-        }
-      }
-      // -X
-      n = cell - 1;
-      nid = blocks[n];
-      if (!opaque[nid]) {
-        final nextLevel = shapes[nid] == _shapeLiquid ? level - 2 : dec1;
-        if (light[n] < nextLevel) {
-          light[n] = nextLevel;
-          if (tail < queueCap) queue[tail++] = n;
-        }
-      }
-      // +Z
-      n = cell + _px;
-      nid = blocks[n];
-      if (!opaque[nid]) {
-        final nextLevel = shapes[nid] == _shapeLiquid ? level - 2 : dec1;
-        if (light[n] < nextLevel) {
-          light[n] = nextLevel;
-          if (tail < queueCap) queue[tail++] = n;
-        }
-      }
-      // -Z
-      n = cell - _px;
-      nid = blocks[n];
-      if (!opaque[nid]) {
-        final nextLevel = shapes[nid] == _shapeLiquid ? level - 2 : dec1;
-        if (light[n] < nextLevel) {
-          light[n] = nextLevel;
-          if (tail < queueCap) queue[tail++] = n;
-        }
-      }
-      // +Y
-      if (cell < _limitCell) {
-        n = cell + _layer;
-        nid = blocks[n];
-        if (!opaque[nid]) {
-          final nextLevel = shapes[nid] == _shapeLiquid ? level - 2 : dec1;
-          if (light[n] < nextLevel) {
-            light[n] = nextLevel;
-            if (tail < queueCap) queue[tail++] = n;
-          }
-        }
-      }
-      // -Y
-      if (cell >= _layer) {
-        n = cell - _layer;
-        nid = blocks[n];
-        if (!opaque[nid]) {
-          final nextLevel = shapes[nid] == _shapeLiquid ? level - 2 : dec1;
-          if (light[n] < nextLevel) {
-            light[n] = nextLevel;
-            if (tail < queueCap) queue[tail++] = n;
-          }
-        }
-      }
-    }
-  }
-
   void _lightUv(int x, int y, int z) {
     if (y >= _sizeY) {
       _lsi = _maxLight;
@@ -513,29 +316,18 @@ final class ChunkMesher {
     }
   }
 
-  static int _u32(int v) => v & 0xFFFFFFFF;
-
   /// Deterministic per-cell colour multiplier (`0.93..1.07`) matching
   /// `terrain.frag`'s `VoxelTint()`.
-  static double voxelTint(int x, int y, int z) {
-    var h = _u32(x * 73856093) ^ _u32(y * 19349663) ^ _u32(z * 83492791);
-    h ^= h >> 13;
-    h = _u32(h * 0x5bd1e995);
-    h ^= h >> 15;
-    return 0.93 + (h % 1000) / 1000.0 * 0.14;
-  }
+  static double voxelTint(int x, int y, int z) => terrainVoxelTint(x, y, z);
 
-  static int _ao(int side1, int side2, int corner) {
-    if (side1 == 1 && side2 == 1) return 0;
-    return 3 - (side1 + side2 + corner);
-  }
+  static int _ao(int side1, int side2, int corner) => terrainAo(side1, side2, corner);
 
   void _recordYBounds(double y0, double y1) {
     if (y0 < _minQuadY) _minQuadY = y0;
     if (y1 > _maxQuadY) _maxQuadY = y1;
   }
 
-  void _merge(_U32 solid, _U32 liquid) {
+  void _merge(TerrainQuadBuffer solid, TerrainQuadBuffer liquid) {
     final cell = Int32List(3);
     final activeBase = _sliceActive;
     for (var f = 0; f < 6; f++) {
@@ -596,7 +388,7 @@ final class ChunkMesher {
     }
   }
 
-  void _emitGreedyQuad(_U32 out, int f, int key, int x, int y, int z, int du, int dv) {
+  void _emitGreedyQuad(TerrainQuadBuffer out, int f, int key, int x, int y, int z, int du, int dv) {
     final id = key & 0xFF;
     final ls = (key >> 8) & 15;
     final lb = (key >> 12) & 15;
@@ -639,7 +431,7 @@ final class ChunkMesher {
   }
 
   void _emitSubBox16(
-    _U32 s,
+    TerrainQuadBuffer s,
     int x,
     int y,
     int z,
@@ -759,7 +551,7 @@ final class ChunkMesher {
   }
 
   void _emitFlatSubBox(
-    _U32 s,
+    TerrainQuadBuffer s,
     int x,
     int y,
     int z,
@@ -817,7 +609,7 @@ final class ChunkMesher {
     }
   }
 
-  void _ladder(_U32 solid, int x, int y, int z, double br, double bg, double bb) {
+  void _ladder(TerrainQuadBuffer solid, int x, int y, int z, double br, double bg, double bb) {
     _lightUv(x, y, z);
     final ls = _lsi;
     final lb = _lbi;
@@ -869,7 +661,18 @@ final class ChunkMesher {
     }
   }
 
-  void _rail(_U32 solid, int x, int y, int z, int id, int sh, List<int> aos, double br, double bg, double bb) {
+  void _rail(
+    TerrainQuadBuffer solid,
+    int x,
+    int y,
+    int z,
+    int id,
+    int sh,
+    List<int> aos,
+    double br,
+    double bg,
+    double bb,
+  ) {
     const cullSame = true;
     const tr = 0.42;
     const tg = 0.30;
@@ -940,7 +743,7 @@ final class ChunkMesher {
     }
   }
 
-  void _fence(_U32 solid, int x, int y, int z, int id, List<int> aos, double br, double bg, double bb) {
+  void _fence(TerrainQuadBuffer solid, int x, int y, int z, int id, List<int> aos, double br, double bg, double bb) {
     const cullSame = true;
     const p0 = 6;
     const p1 = 10;
@@ -965,7 +768,7 @@ final class ChunkMesher {
   }
 
   void _customSubBoxes(
-    _U32 solid,
+    TerrainQuadBuffer solid,
     int x,
     int y,
     int z,
@@ -993,133 +796,7 @@ final class ChunkMesher {
     }
   }
 
-  static double _srgbByteToLinear(int c) {
-    final s = c / 255.0;
-    return s <= 0.04045 ? s / 12.92 : math.pow((s + 0.055) / 1.055, 2.4).toDouble();
-  }
-
-  /// Computes 15-bit face-connectivity masks (Tommaso Checchi cave culling) for
-  /// each of the 8 `16³` sections (`sy = 0..7`) of chunk `(0..15, 0..127, 0..15)`.
-  Uint16List _computeSectionVisibility() {
-    final result = Uint16List(8);
-    final visited = _visVisited;
-    final queue = _visQueue;
-    final blocks = _blocks;
-    final opaque = _opaque256;
-
-    for (var sy = 0; sy < 8; sy++) {
-      final yBase = sy * 16;
-      if (yBase > _topY) {
-        result[sy] = 0x7FFF;
-        continue;
-      }
-
-      var opaqueCount = 0;
-      for (var ly = 0; ly < 16; ly++) {
-        final y = yBase + ly;
-        for (var lz = 0; lz < 16; lz++) {
-          final row = _p(0, y, lz);
-          for (var lx = 0; lx < 16; lx++) {
-            if (opaque[blocks[row + lx]]) opaqueCount++;
-          }
-        }
-      }
-      if (opaqueCount == 4096) {
-        result[sy] = 0;
-        continue;
-      }
-      if (opaqueCount == 0) {
-        result[sy] = 0x7FFF;
-        continue;
-      }
-
-      visited.fillRange(0, 4096, 0);
-      var visMask = 0;
-
-      for (var idx = 0; idx < 4096; idx++) {
-        if (visited[idx] != 0) continue;
-        final sx = idx & 15;
-        final sz = (idx >> 4) & 15;
-        final sLocalY = idx >> 8;
-        if (opaque[blocks[_p(sx, yBase + sLocalY, sz)]]) continue;
-
-        visited[idx] = 1;
-        var head = 0;
-        var tail = 0;
-        queue[tail++] = idx;
-        var touches = 0;
-
-        while (head < tail) {
-          final cur = queue[head++];
-          final cx = cur & 15;
-          final cz = (cur >> 4) & 15;
-          final cy = cur >> 8;
-
-          if (cy == 0) touches |= 1 << 0;
-          if (cy == 15) touches |= 1 << 1;
-          if (cx == 0) touches |= 1 << 2;
-          if (cx == 15) touches |= 1 << 3;
-          if (cz == 0) touches |= 1 << 4;
-          if (cz == 15) touches |= 1 << 5;
-
-          if (cx > 0) {
-            final next = cur - 1;
-            if (visited[next] == 0 && !opaque[blocks[_p(cx - 1, yBase + cy, cz)]]) {
-              visited[next] = 1;
-              queue[tail++] = next;
-            }
-          }
-          if (cx < 15) {
-            final next = cur + 1;
-            if (visited[next] == 0 && !opaque[blocks[_p(cx + 1, yBase + cy, cz)]]) {
-              visited[next] = 1;
-              queue[tail++] = next;
-            }
-          }
-          if (cz > 0) {
-            final next = cur - 16;
-            if (visited[next] == 0 && !opaque[blocks[_p(cx, yBase + cy, cz - 1)]]) {
-              visited[next] = 1;
-              queue[tail++] = next;
-            }
-          }
-          if (cz < 15) {
-            final next = cur + 16;
-            if (visited[next] == 0 && !opaque[blocks[_p(cx, yBase + cy, cz + 1)]]) {
-              visited[next] = 1;
-              queue[tail++] = next;
-            }
-          }
-          if (cy > 0) {
-            final next = cur - 256;
-            if (visited[next] == 0 && !opaque[blocks[_p(cx, yBase + cy - 1, cz)]]) {
-              visited[next] = 1;
-              queue[tail++] = next;
-            }
-          }
-          if (cy < 15) {
-            final next = cur + 256;
-            if (visited[next] == 0 && !opaque[blocks[_p(cx, yBase + cy + 1, cz)]]) {
-              visited[next] = 1;
-              queue[tail++] = next;
-            }
-          }
-        }
-
-        if (touches != 0) {
-          for (var a = 0; a < 6; a++) {
-            if ((touches & (1 << a)) == 0) continue;
-            for (var b = a + 1; b < 6; b++) {
-              if ((touches & (1 << b)) == 0) continue;
-              visMask |= 1 << _visPairBit[a * 6 + b];
-            }
-          }
-        }
-      }
-      result[sy] = visMask;
-    }
-    return result;
-  }
+  static double _srgbByteToLinear(int c) => srgbByteToLinear(c);
 
   /// No-neighbour helper for isolated chunk testing.
   static const List<Uint8List?> noNeighbours = [null, null, null, null, null, null, null, null];
@@ -1131,14 +808,13 @@ final class ChunkMesher {
     if (c == null) throw ArgumentError.notNull('ring[0]');
 
     final watch = Stopwatch()..start();
-    _bindBuffers();
     _aoVerts = 0;
     _minQuadY = double.infinity;
     _maxQuadY = double.negativeInfinity;
 
     _fill(ring);
-    _computeLight();
-    final visibility = _computeSectionVisibility();
+    _lightSolver.compute(_scratch, topY: _topY, prevTopY: _prevTopY, fullSkySeed: fullSkySeed);
+    final visibility = _visibilityBuilder.compute(_scratch, _opaque256, topY: _topY);
 
     final solid = _solidOut..clear();
     final liquid = _liquidOut..clear();

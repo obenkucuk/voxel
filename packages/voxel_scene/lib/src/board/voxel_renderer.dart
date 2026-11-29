@@ -3,7 +3,6 @@ import 'dart:collection';
 import 'dart:math' as math;
 import 'dart:ui' show Color, Size;
 
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_scene/scene.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 
@@ -11,20 +10,16 @@ import 'package:voxel_engine/core.dart';
 import 'package:voxel_engine/meshing.dart';
 import 'package:voxel_engine/worker.dart';
 
+import 'voxel_cold_cache.dart';
 import 'voxel_geometry.dart';
-
-part 'voxel_region_heap.dart';
-part 'voxel_renderer_uploads.dart';
+import 'voxel_lod_recovery.dart';
+import 'voxel_region_heap.dart';
+import 'voxel_renderer_config.dart';
+import 'voxel_renderer_profile.dart';
 
 /// Retained scene nodes keep Flutter rebuilds independent of world size.
 /// Storage chunks (16³), mesh regions (32³), and LOD are separate decisions.
 final class VoxelRenderer {
-  final int _profileStart = preparationNowMicros();
-  int _profileRegionSyncMicros = 0, _profileJobSetupMicros = 0;
-  int _profileJobWallMicros = 0, _profileUploadWaitMicros = 0;
-  int _profileUploadSliceWaitMicros = 0, _profileUploadCpuMicros = 0;
-  int _profileDispatches = 0, _profileUploadSlices = 0, _profileEmptyCompletions = 0;
-  int _profileLastCommitMicros = 0;
   VoxelRenderer({
     required this.model,
     required this.worker,
@@ -37,12 +32,14 @@ final class VoxelRenderer {
     this._shape = const VoxelBlockShape(),
     this._roundingShading = false,
     this.editCoalesceInterval = Duration.zero,
-  }) {
+    this.config = VoxelRendererConfig.defaults,
+  }) : _coldCache = VoxelColdCache(config: config),
+       _lod = VoxelLodRecovery(config: config) {
     _updateMaterialParams();
     _positionRoot();
     final regionStart = preparationNowMicros();
     _syncRegions();
-    _profileRegionSyncMicros = preparationNowMicros() - regionStart;
+    _profile.regionSyncMicros = preparationNowMicros() - regionStart;
     _preparing = parallelPreparation && _regions.length >= 16;
     _peakMeshConcurrency = _preparing ? 2 : 1;
   }
@@ -51,66 +48,54 @@ final class VoxelRenderer {
   static const lowMeshBudgetBytes = 32 * 1024 * 1024;
 
   /// Platform-aware resident mesh memory ceiling (32 MiB on Web, 64 MiB on native).
-  static int get meshBudgetBytes => kIsWeb ? lowMeshBudgetBytes : highMeshBudgetBytes;
+  static int get meshBudgetBytes => VoxelRendererConfig.defaults.meshBudgetBytes;
   static const maxReadyMeshes = 4;
   static const maxPreparationMeshes = 16;
   static const readyMeshBudgetBytes = 8 * 1024 * 1024;
   static const uploadBudgetMicros = 2500;
-  static const _coldGraceSeconds = 2.0;
-  static const _smallMeshBytes = 4096;
-  static const _smallCacheBytes = 256 * 1024;
-  static const _smallCacheRegions = 64;
-  static const _lodRecoveryDelay = Duration(seconds: 5);
+  static const _supportedDetailSteps = [1, 2, 4, 8, 16, 32];
+
   final VoxelModel model;
   final VoxelGeometry geometry;
   final Map<int, int> renderColors;
   final VoxelWorker worker;
   final bool parallelPreparation;
   final Duration editCoalesceInterval;
-  bool _preparing = false;
-  int _peakMeshConcurrency = 1;
-  int get _meshConcurrency => _preparing ? 2 : 1;
+  final VoxelRendererConfig config;
   final void Function(Object error) onError;
   final void Function() onWorkAvailable;
   final root = Node();
   final PreprocessedMaterial material;
-  final Map<int, _Region> _regions = HashMap();
-  final _queue = _RegionHeap();
-  // Only unneeded resident meshes are in this LRU. Active receivers/casters
-  // cannot be evicted to make room for an unrelated background region.
-  final LinkedHashMap<int, _Region> _cold = LinkedHashMap();
-  final LinkedHashMap<int, _Region> _smallCold = LinkedHashMap();
-  int _smallColdBytes = 0;
+
+  final _profile = VoxelRendererProfile();
+  final VoxelColdCache _coldCache;
+  final VoxelLodRecovery _lod;
+  final Map<int, VoxelRegion> _regions = HashMap();
+  final _queue = VoxelRegionHeap();
+  final _uploads = ListQueue<VoxelUpload>();
   final _clock = Stopwatch()..start();
-  Timer? _expiry;
-  Timer? _lodRecovery;
-  bool _lodRecoveryReady = false, _recoveringLod = false;
-  bool _lodRecoveryBlocked = false;
-  int? _lodRecoveryBlockedBytes;
+
+  bool _preparing = false;
+  int _peakMeshConcurrency = 1;
+  int get _meshConcurrency => _preparing ? 2 : 1;
+  int get _readyMeshLimit => _preparing ? config.maxPreparationMeshes : config.maxReadyMeshes;
+
   VoxelBlockShape _shape;
   VoxelBlockShape get shape => _shape;
   bool _roundingShading;
   bool get roundingShading => _roundingShading;
 
-  void setRoundingShading(bool value) {
-    if (_roundingShading == value) return;
-    _roundingShading = value;
-    _updateMaterialParams();
-    onWorkAvailable();
-  }
-
   int get _maxDetailStep => shape.cornerRadius > 0 ? 16 : 32;
   int _residentBytes = 0;
-  int _lodBias = 0;
-  int _evictions = 0, _discardedJobs = 0, _peakMeshBytes = 0;
+  int _discardedJobs = 0, _peakMeshBytes = 0;
   int? _forcedDetailStep;
   bool _visibilityEnabled = true;
   bool _jointShadingEnabled = true;
   double _refreshIn = 0;
   int _inFlightJobs = 0;
   bool get _busy => _inFlightJobs > 0;
+  bool get _lodSettled => !_busy && _uploads.isEmpty && _queue.isEmpty;
   bool _disposed = false, _failed = false;
-  final _uploads = ListQueue<_Upload>();
   int _pendingUploadBytes = 0, _peakPendingUploadBytes = 0;
   int _peakReadyMeshes = 0, _backpressureDrops = 0;
   bool _uploadBackpressured = false;
@@ -121,11 +106,15 @@ final class VoxelRenderer {
   double? _lastOrthoOffsetX, _lastOrthoOffsetY;
   double? _lastOrthoDepthScale, _lastOrthoDepthOffset;
 
-  int get _readyMeshLimit => _preparing ? maxPreparationMeshes : maxReadyMeshes;
-
-  static const _supportedDetailSteps = [1, 2, 4, 8, 16, 32];
-
   int get regionCount => _regions.length;
+
+  void setRoundingShading(bool value) {
+    if (_roundingShading == value) return;
+    _roundingShading = value;
+    _updateMaterialParams();
+    onWorkAvailable();
+  }
+
   Map<String, Object?> get measurementStats {
     var residentRegions = 0;
     var visibleRegions = 0;
@@ -152,24 +141,8 @@ final class VoxelRenderer {
       residentFaces += region.faces;
       residentTriangles += region.triangles;
     }
-    var coldBytes = _smallColdBytes;
-    for (final region in _cold.values) {
-      coldBytes += region.bytes;
-    }
     return {
-      'preparationProfiling': voxelPreparationProfiling,
-      'preparationRegionSyncCpuMs': _profileRegionSyncMicros / 1000,
-      'preparationJobBuildCpuMs': _profileJobSetupMicros / 1000,
-      'preparationWorkerRoundTripMs': _profileJobWallMicros / 1000,
-      'preparationUploadQueueWaitMs': _profileUploadWaitMicros / 1000,
-      'preparationUploadSliceWaitMs': _profileUploadSliceWaitMicros / 1000,
-      'preparationGeometrySetupCpuMs': _profileUploadCpuMicros / 1000,
-      'preparationDispatches': _profileDispatches,
-      'preparationUploadSlices': _profileUploadSlices,
-      'preparationEmptyCompletionSlices': _profileEmptyCompletions,
-      'preparationLastMeshResidentMs': _profileLastCommitMicros == 0
-          ? 0
-          : (_profileLastCommitMicros - _profileStart) / 1000,
+      ..._profile.toStatsMap(),
       'regions': _regions.length,
       'visibilityEnabled': _visibilityEnabled,
       'jointCoreFraction': material.parameters.getFloat('core_fraction'),
@@ -183,11 +156,11 @@ final class VoxelRenderer {
       'visibleRegions': visibleRegions,
       'shadowOnlyRegions': shadowOnlyRegions,
       'deferredRegions': deferredRegions,
-      'coldCacheRegions': _cold.length + _smallCold.length,
-      'smallMeshCacheRegions': _smallCold.length,
-      'smallMeshCacheBytesEstimate': _smallColdBytes,
-      'coldCacheBytesEstimate': coldBytes,
-      'meshEvictions': _evictions,
+      'coldCacheRegions': _coldCache.totalRegions,
+      'smallMeshCacheRegions': _coldCache.smallRegions,
+      'smallMeshCacheBytesEstimate': _coldCache.smallBytes,
+      'coldCacheBytesEstimate': _coldCache.totalBytes(),
+      'meshEvictions': _coldCache.evictions,
       'discardedMeshJobs': _discardedJobs,
       'pendingUploadBytesEstimate': _pendingUploadBytes,
       'peakPendingUploadBytesEstimate': _peakPendingUploadBytes,
@@ -197,7 +170,7 @@ final class VoxelRenderer {
       'meshBackpressureDrops': _backpressureDrops,
       'dirtyRegions': dirtyRegions,
       'dirtyNeededRegions': dirtyNeededRegions,
-      'lodBias': _lodBias,
+      'lodBias': _lod.bias,
       'forcedDetailStep': _forcedDetailStep,
       'meshJobsInFlight': _inFlightJobs,
       'cubeSize': shape.cubeSize,
@@ -238,13 +211,13 @@ final class VoxelRenderer {
     }
   }
 
-  _Region _createRegion(ChunkKey key) {
-    final region = _Region(key);
+  VoxelRegion _createRegion(ChunkKey key) {
+    final region = VoxelRegion(key);
     _updateBounds(region);
     return region;
   }
 
-  void _updateBounds(_Region region) {
+  void _updateBounds(VoxelRegion region) {
     final key = region.key, pitch = shape.pitch;
     region.center.setValues(
       (key.x * 32 + 16) * pitch - shape.extent(model.width) / 2,
@@ -292,9 +265,7 @@ final class VoxelRenderer {
     for (var dy = 0; dy < 2; dy++) {
       for (var dz = 0; dz < 2; dz++) {
         for (var dx = 0; dx < 2; dx++) {
-          if (model.hasChunkAt(baseX + dx, baseY + dy, baseZ + dz)) {
-            return true;
-          }
+          if (model.hasChunkAt(baseX + dx, baseY + dy, baseZ + dz)) return true;
         }
       }
     }
@@ -305,9 +276,7 @@ final class VoxelRenderer {
     if (_disposed) return;
     // An edit can remove the expensive geometry that caused a failed probe.
     // Camera motion alone deliberately does not clear this latch.
-    _lodRecoveryBlocked = false;
-    _lodRecoveryBlockedBytes = null;
-    _cancelLodRecovery();
+    _lod.onGeometryEdited();
     if (change.reset) {
       _failed = false;
       for (final region in _regions.values) {
@@ -331,8 +300,6 @@ final class VoxelRenderer {
         if (_regionNeeded(key)) {
           final region = _regions[packed];
           if (region == null) {
-            // Keep discovery conservative: a new region may need a wider
-            // coarse halo when the next visibility/LOD refresh runs.
             _dirty(_regions[packed] = _createRegion(key));
           } else if (invalidation.affects(key, step: _invalidationStep(region), rounded: shape.cornerRadius > 0)) {
             _dirty(region);
@@ -349,7 +316,7 @@ final class VoxelRenderer {
     }
   }
 
-  int _invalidationStep(_Region region) {
+  int _invalidationStep(VoxelRegion region) {
     var step = math.max(region.step, math.max(region.renderedStep, region.inFlightStep));
     for (final upload in _uploads) {
       if (identical(upload.region, region)) step = math.max(step, upload.step);
@@ -361,15 +328,11 @@ final class VoxelRenderer {
   /// topology and expires stale worker jobs and staged uploads through the
   /// region revision.
   void setShape(VoxelBlockShape value) {
-    if (_shape == value) {
-      return;
-    }
+    if (_shape == value) return;
     final topologyChanged = (_shape.cornerRadius > 0) != (value.cornerRadius > 0);
     _shape = value;
     if (topologyChanged) {
-      _lodRecoveryBlocked = false;
-      _lodRecoveryBlockedBytes = null;
-      _cancelLodRecovery();
+      _lod.onGeometryEdited();
       _syncRegions();
       for (final region in _regions.values) {
         _dirty(region);
@@ -396,7 +359,7 @@ final class VoxelRenderer {
     onWorkAvailable();
   }
 
-  void _dirty(_Region region) {
+  void _dirty(VoxelRegion region) {
     region.revision++;
     region.dirty = true;
     if (region.needed) _queue.put(region);
@@ -444,13 +407,12 @@ final class VoxelRenderer {
   void tick(Camera camera, Size viewport, double dt, vm.Vector3 lightTravel) {
     if (_disposed || _failed) return;
     geometry.advanceFrame();
-    if (_lodRecoveryReady) {
-      _lodRecoveryReady = false;
-      if (_canRecoverLod && !_lodRecoveryBlocked) {
-        _lodBias--;
-        _recoveringLod = true;
-        _refreshIn = 0;
-      }
+    if (_lod.consumeReadyProbe(
+      settled: _lodSettled,
+      hasForcedStep: _forcedDetailStep != null,
+      residentBytes: _residentBytes,
+    )) {
+      _refreshIn = 0;
     }
     _refreshIn -= dt;
     final eye = camera.position, forward = camera.forward;
@@ -458,8 +420,6 @@ final class VoxelRenderer {
     final matrix = projection.getProjectionMatrixForViewport(viewport).storage;
     final orthographic = matrix[15].abs() > .5;
     final orthoPixelScale = viewport.height * matrix[5].abs() * .5;
-    // Read the projection once per frame, including custom viewport wrappers.
-    // A parallel lens change affects culling/LOD even when the eye stays still.
     final projectionChanged =
         orthographic != _lastOrthographic ||
         (orthographic &&
@@ -484,95 +444,260 @@ final class VoxelRenderer {
       _lastOrthoOffsetY = matrix[13];
       _lastOrthoDepthScale = matrix[10];
       _lastOrthoDepthOffset = matrix[14];
-      final visibility = _visibilityEnabled ? VoxelFrustum(camera.getFrustum(viewport), lightTravel) : null;
-      final light = lightTravel.normalized();
-      final pitch = shape.pitch;
-      final regionRadius = 16 * math.sqrt(3) * pitch;
-      final pixelScale = orthographic
-          ? orthoPixelScale
-          : projection is PerspectiveProjection
-          ? viewport.height / (2 * math.tan(projection.fovRadiansY / 2))
-          : viewport.height;
-      for (final region in _regions.values) {
-        final dx = region.center.x - eye.x;
-        final dy = region.center.y - eye.y;
-        final dz = region.center.z - eye.z;
-        final deltaLength = math.sqrt(dx * dx + dy * dy + dz * dz);
-        final distance = math.max(1.0, deltaLength - regionRadius);
-        // Clip the last region to the board. Pitch includes a conservative
-        // possible joint at its positive boundary, including inter-region joints.
-        final half = region.half, boundCenter = region.boundCenter;
-        final padding = 8 * pitch + deltaLength * 0.04;
-        region.visible = visibility?.sees(boundCenter, half) ?? true;
-        final needed =
-            visibility == null ||
-            visibility.sees(boundCenter, half, padding: padding) ||
-            visibility.castsIntoView(
-              boundCenter,
-              half,
-              maxTravel: light.y < -1e-6
-                  ? math.max(0, boundCenter.y + half.y + 0.35) / -light.y
-                  : (model.width + model.height + model.depth) * pitch,
-              padding: padding,
-            );
-        if (needed) {
-          _cold.remove(region.packedKey);
-          if (_smallCold.remove(region.packedKey) != null) {
-            _smallColdBytes -= region.bytes;
-          }
-        } else if (region.node != null &&
-            !_cold.containsKey(region.packedKey) &&
-            !_smallCold.containsKey(region.packedKey)) {
-          region.lastNeeded = _clock.elapsedMicroseconds / 1e6;
-          if (region.bytes < _smallMeshBytes) {
-            _smallCold[region.packedKey] = region;
-            _smallColdBytes += region.bytes;
-          } else {
-            _cold[region.packedKey] = region;
-          }
-        }
-        region.needed = needed;
-        if (!needed) continue;
-        final pixels = pixelScale / (orthographic ? 1 : distance) / (1 << _lodBias);
-        final requestedStep =
-            _forcedDetailStep ??
-            (pixels >= 1.5
-                ? 1
-                : pixels >= 0.75
-                ? 2
-                : pixels >= 0.35
-                ? 4
-                : pixels >= 0.175
-                ? 8
-                : pixels >= 0.0875
-                ? 16
-                : 32);
-        final step = math.min(_maxDetailStep, requestedStep);
-        if (region.step != step) {
-          region.step = step;
-          region.revision++;
-          region.dirty = true;
-        }
-        // Near and forward regions become available first.
-        region.priority = distance + (region.visible ? 0 : 1e7);
-        if (region.renderedStep > 0 && region.step > region.renderedStep) {
-          // Release expensive old detail before asking for more near detail.
-          region.priority -= 1e8;
-        }
-      }
-      _queue.rebuild(_regions.values.where((r) => r.needed && r.dirty && !r.inFlight));
-      _trimCold();
+      _refreshRegions(camera, viewport, eye, projection, orthographic, orthoPixelScale, lightTravel);
     }
     _uploadMeshes();
     _dispatchNext();
     if (isIdle) _preparing = false;
-    _updateLodRecovery();
+    _lod.update(
+      settled: _lodSettled,
+      hasForcedStep: _forcedDetailStep != null,
+      residentBytes: _residentBytes,
+      onProbeReady: () {
+        if (_disposed) return;
+        _refreshIn = 0;
+        onWorkAvailable();
+      },
+    );
   }
 
-  // Keep the bounded initial workers fed independently of frame installation.
-  // A fresh camera/LOD pass is required after edits or memory-pressure changes.
+  void _refreshRegions(
+    Camera camera,
+    Size viewport,
+    vm.Vector3 eye,
+    CameraProjection projection,
+    bool orthographic,
+    double orthoPixelScale,
+    vm.Vector3 lightTravel,
+  ) {
+    final visibility = _visibilityEnabled ? VoxelFrustum(camera.getFrustum(viewport), lightTravel) : null;
+    final light = lightTravel.normalized();
+    final pitch = shape.pitch;
+    final regionRadius = 16 * math.sqrt(3) * pitch;
+    final pixelScale = orthographic
+        ? orthoPixelScale
+        : projection is PerspectiveProjection
+        ? viewport.height / (2 * math.tan(projection.fovRadiansY / 2))
+        : viewport.height;
+    final nowSeconds = _clock.elapsedMicroseconds / 1e6;
+    for (final region in _regions.values) {
+      final dx = region.center.x - eye.x;
+      final dy = region.center.y - eye.y;
+      final dz = region.center.z - eye.z;
+      final deltaLength = math.sqrt(dx * dx + dy * dy + dz * dz);
+      final distance = math.max(1.0, deltaLength - regionRadius);
+      final half = region.half, boundCenter = region.boundCenter;
+      final padding = 8 * pitch + deltaLength * 0.04;
+      region.visible = visibility?.sees(boundCenter, half) ?? true;
+      final needed =
+          visibility == null ||
+          visibility.sees(boundCenter, half, padding: padding) ||
+          visibility.castsIntoView(
+            boundCenter,
+            half,
+            maxTravel: light.y < -1e-6
+                ? math.max(0, boundCenter.y + half.y + 0.35) / -light.y
+                : (model.width + model.height + model.depth) * pitch,
+            padding: padding,
+          );
+      if (needed) {
+        _coldCache.remove(region);
+      } else {
+        _coldCache.markCold(region, nowSeconds);
+      }
+      region.needed = needed;
+      if (!needed) continue;
+      final pixels = pixelScale / (orthographic ? 1 : distance) / (1 << _lod.bias);
+      final requestedStep =
+          _forcedDetailStep ??
+          (pixels >= 1.5
+              ? 1
+              : pixels >= 0.75
+              ? 2
+              : pixels >= 0.35
+              ? 4
+              : pixels >= 0.175
+              ? 8
+              : pixels >= 0.0875
+              ? 16
+              : 32);
+      final step = math.min(_maxDetailStep, requestedStep);
+      if (region.step != step) {
+        region.step = step;
+        region.revision++;
+        region.dirty = true;
+      }
+      region.priority = distance + (region.visible ? 0 : 1e7);
+      if (region.renderedStep > 0 && region.step > region.renderedStep) {
+        region.priority -= 1e8;
+      }
+    }
+    _queue.rebuild(_regions.values.where((r) => r.needed && r.dirty && !r.inFlight));
+    _trimCold();
+  }
+
+  void _trimCold({int extraBytes = 0}) {
+    _coldCache.trim(
+      nowSeconds: _clock.elapsedMicroseconds / 1e6,
+      residentBytes: () => _residentBytes,
+      onEvict: _release,
+      onExpiryTick: () {
+        if (_disposed) return;
+        _trimCold();
+        onWorkAvailable();
+      },
+      extraBytes: extraBytes,
+    );
+  }
+
+  void _release(VoxelRegion region) {
+    _coldCache.remove(region);
+    if (region.node != null) {
+      root.remove(region.node!);
+      geometry.releaseNode(region.node!);
+    }
+    _residentBytes -= region.bytes;
+    region.node = null;
+    region.bytes = region.faces = region.triangles = region.renderedStep = 0;
+    region.dirty = true;
+  }
+
+  bool _admitUpload(VoxelUpload upload, {bool includePending = false}) {
+    final region = upload.region;
+    final pendingDelta = includePending ? _uploads.fold<int>(0, (n, ready) => n + ready.bytes - ready.region.bytes) : 0;
+    _trimCold(extraBytes: pendingDelta + upload.bytes - region.bytes);
+    if (_residentBytes + pendingDelta - region.bytes + upload.bytes <= config.meshBudgetBytes) {
+      return true;
+    }
+    if (_forcedDetailStep != null || upload.step == _maxDetailStep) {
+      _failed = true;
+      onError(StateError('Required geometry exceeds mesh cache budget.'));
+      return false;
+    }
+    _lod.onPressure();
+    _refreshIn = 0;
+    _dirty(region);
+    return false;
+  }
+
+  void _removeUpload(VoxelUpload upload, {bool retry = false}) {
+    _uploads.remove(upload);
+    if (!identical(upload.region.node, upload.node)) {
+      geometry.releaseNode(upload.node);
+    }
+    _pendingUploadBytes -= upload.bytes;
+    _uploadBackpressured = false;
+    upload.region.inFlight = false;
+    upload.region.inFlightStep = 0;
+    if (retry && identical(_regions[upload.region.packedKey], upload.region) && upload.region.needed) {
+      _queue.put(upload.region);
+    }
+  }
+
+  void _pruneUploads() {
+    if (_uploads.isEmpty) return;
+    List<VoxelUpload>? stale;
+    for (final upload in _uploads) {
+      if (!identical(_regions[upload.region.packedKey], upload.region) ||
+          upload.region.revision != upload.revision ||
+          !upload.region.needed) {
+        (stale ??= <VoxelUpload>[]).add(upload);
+      }
+    }
+    if (stale == null) return;
+    for (final upload in stale) {
+      _removeUpload(upload, retry: true);
+    }
+  }
+
+  void _uploadMeshes() {
+    if (_uploads.isEmpty) return;
+    final watch = Stopwatch()..start();
+    var uploadedThisSlice = 0;
+    try {
+      while (_uploads.isNotEmpty && !_failed) {
+        final upload = _uploads.first;
+        final region = upload.region;
+        if (!identical(_regions[region.packedKey], region) || region.revision != upload.revision || !region.needed) {
+          _removeUpload(upload, retry: true);
+          continue;
+        }
+        final now = preparationNowMicros();
+        if (!upload.started) {
+          if (!_admitUpload(upload)) {
+            _removeUpload(upload, retry: true);
+            return;
+          }
+          _profile.uploadWaitMicros += now - upload.queuedAt;
+          upload.started = true;
+        } else {
+          _profile.uploadSliceWaitMicros += now - upload.lastYield;
+          if (upload.nextPart == upload.parts.length) {
+            _profile.emptyCompletions++;
+          }
+        }
+        _profile.uploadSlices++;
+        while (upload.nextPart < upload.parts.length) {
+          final part = upload.parts[upload.nextPart];
+          if (uploadedThisSlice > 0 &&
+              _uploadUsPerByte != null &&
+              watch.elapsedMicroseconds + part.gpuBytes * _uploadUsPerByte! > config.uploadBudgetMicros) {
+            upload.lastYield = preparationNowMicros();
+            return;
+          }
+          upload.nextPart++;
+          final partStart = watch.elapsedMicroseconds;
+          final meshGeometry = geometry.create(part, radius: shape.cornerRadius);
+          upload.node.add(
+            Node(mesh: _createPartMesh(meshGeometry))
+              ..shadowStatic = true
+              ..shadowCastingMode = ShadowCastingMode.on,
+          );
+          final partMicros = watch.elapsedMicroseconds - partStart;
+          if (part.gpuBytes > 0 && partMicros > 0) {
+            final sample = partMicros / part.gpuBytes;
+            final prev = _uploadUsPerByte;
+            _uploadUsPerByte = prev == null ? sample : prev * 0.75 + sample * 0.25;
+          }
+          uploadedThisSlice++;
+          upload.uploadedBytes += part.gpuBytes;
+          _peakMeshBytes = math.max(_peakMeshBytes, _residentBytes + upload.uploadedBytes);
+          if (watch.elapsedMicroseconds >= config.uploadBudgetMicros && upload.nextPart < upload.parts.length) {
+            upload.lastYield = preparationNowMicros();
+            return;
+          }
+        }
+        upload.node.position = vm.Vector3(region.key.x * 32.0, region.key.y * 32.0, region.key.z * 32.0);
+        if (region.node != null) {
+          root.remove(region.node!);
+          geometry.releaseNode(region.node!);
+        }
+        _residentBytes += upload.bytes - region.bytes;
+        region.bytes = upload.bytes;
+        var faces = 0, triangles = 0;
+        for (final p in upload.parts) {
+          faces += p.faceCount;
+          triangles += p.triangleCount;
+        }
+        region.faces = faces;
+        region.triangles = triangles;
+        region.renderedStep = upload.step;
+        region.node = upload.parts.isEmpty ? null : upload.node;
+        if (region.node != null) root.add(region.node!);
+        region.dirty = false;
+        _removeUpload(upload);
+        _profile.lastCommitMicros = preparationNowMicros();
+        if (watch.elapsedMicroseconds >= config.uploadBudgetMicros) {
+          return;
+        }
+      }
+    } finally {
+      _profile.uploadCpuMicros += voxelPreparationProfiling ? watch.elapsedMicroseconds : 0;
+    }
+  }
+
   void _dispatchNext() {
-    List<_Region>? deferred;
+    List<VoxelRegion>? deferred;
     try {
       while (true) {
         if (_disposed ||
@@ -581,11 +706,11 @@ final class VoxelRenderer {
             _uploadBackpressured ||
             _refreshIn <= 0 ||
             _uploads.length + _inFlightJobs >= _readyMeshLimit ||
-            _pendingUploadBytes >= readyMeshBudgetBytes) {
+            _pendingUploadBytes >= config.readyMeshBudgetBytes) {
           return;
         }
         final nowMicros = _clock.elapsedMicroseconds;
-        _Region? candidate;
+        VoxelRegion? candidate;
         while ((candidate = _queue.pop()) != null) {
           final region = candidate!;
           if (!identical(_regions[region.packedKey], region) || !region.dirty || !region.needed) {
@@ -598,14 +723,14 @@ final class VoxelRenderer {
               region.step == region.renderedStep &&
               region.lastDispatchedMicros > 0 &&
               nowMicros - region.lastDispatchedMicros < coalesceMicros) {
-            (deferred ??= <_Region>[]).add(region);
+            (deferred ??= <VoxelRegion>[]).add(region);
             continue;
           }
           break;
         }
         final region = candidate;
         if (region == null) return;
-        _cancelLodRecovery();
+        _lod.cancel();
         _inFlightJobs++;
         region.inFlight = true;
         region.lastDispatchedMicros = nowMicros;
@@ -622,15 +747,15 @@ final class VoxelRenderer {
           renderColors: renderColors,
           rounded: shape.cornerRadius > 0,
         );
-        _profileJobSetupMicros += preparationNowMicros() - setupStart;
-        _profileDispatches++;
+        _profile.jobSetupMicros += preparationNowMicros() - setupStart;
+        _profile.dispatches++;
         final roundTripStart = preparationNowMicros();
         unawaited(
           worker
               .mesh(job)
               .then<void>(
                 (parts) {
-                  _profileJobWallMicros += preparationNowMicros() - roundTripStart;
+                  _profile.jobWallMicros += preparationNowMicros() - roundTripStart;
                   _inFlightJobs--;
                   if (_disposed || _failed) {
                     region.inFlight = false;
@@ -649,7 +774,7 @@ final class VoxelRenderer {
                     return;
                   }
                   final bytes = parts.fold<int>(0, (sum, part) => sum + part.gpuBytes);
-                  final upload = _Upload(region, revision, step, parts, bytes, preparationNowMicros());
+                  final upload = VoxelUpload(region, revision, step, parts, bytes, preparationNowMicros());
                   _pruneUploads();
                   if (!_admitUpload(upload, includePending: true)) {
                     region.inFlight = false;
@@ -658,9 +783,7 @@ final class VoxelRenderer {
                     onWorkAvailable();
                     return;
                   }
-                  // One large region can proceed alone. Otherwise keep ready
-                  // records within the byte cap; never accumulate an unbounded tail.
-                  if (_uploads.isNotEmpty && _pendingUploadBytes + bytes > readyMeshBudgetBytes) {
+                  if (_uploads.isNotEmpty && _pendingUploadBytes + bytes > config.readyMeshBudgetBytes) {
                     region.inFlight = false;
                     region.inFlightStep = 0;
                     _backpressureDrops++;
@@ -700,8 +823,8 @@ final class VoxelRenderer {
 
   void dispose() {
     _disposed = true;
-    _expiry?.cancel();
-    _cancelLodRecovery();
+    _coldCache.dispose();
+    _lod.dispose();
     _clock.stop();
     worker.dispose();
     for (final upload in _uploads) {
@@ -719,9 +842,6 @@ final class VoxelRenderer {
       }
     }
     _regions.clear();
-    _cold.clear();
-    _smallCold.clear();
-    _smallColdBytes = 0;
     geometry.trimBufferPool();
   }
 }

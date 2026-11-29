@@ -1,0 +1,154 @@
+import 'dart:typed_data';
+
+import 'terrain_mesher_scratch.dart';
+
+/// 15-bit face-connectivity mask for a `16³` terrain section (Tommaso Checchi cave culling).
+extension type const SectionVisibilityMask(int raw) {
+  static const SectionVisibilityMask all = SectionVisibilityMask(0x7FFF);
+  static const SectionVisibilityMask none = SectionVisibilityMask(0);
+
+  /// Whether face [from] (`0..5`: `-Y, +Y, -X, +X, -Z, +Z`) can see face [to].
+  @pragma('vm:prefer-inline')
+  @pragma('dart2js:tryInline')
+  @pragma('wasm:prefer-inline')
+  bool connects(int from, int to) {
+    if (from == to) return true;
+    final bit = TerrainVisibilityBuilder.pairBit[from * 6 + to];
+    return bit >= 0 && (raw & (1 << bit)) != 0;
+  }
+}
+
+/// Computes 15-bit per-section cave visibility masks (`Uint16List(8)`) for a
+/// `16×128×16` terrain chunk using flood-fill over non-opaque cells.
+final class TerrainVisibilityBuilder {
+  const TerrainVisibilityBuilder();
+
+  static const List<int> pairBit = [
+    -1, 0, 1, 2, 3, 4, // from 0 (-Y)
+    0, -1, 5, 6, 7, 8, // from 1 (+Y)
+    1, 5, -1, 9, 10, 11, // from 2 (-X)
+    2, 6, 9, -1, 12, 13, // from 3 (+X)
+    3, 7, 10, 12, -1, 14, // from 4 (-Z)
+    4, 8, 11, 13, 14, -1, // from 5 (+Z)
+  ];
+
+  Uint16List compute(TerrainMesherScratch scratch, List<bool> opaque, {required int topY}) {
+    final result = Uint16List(8);
+    final visited = scratch.visVisited;
+    final queue = scratch.visQueue;
+    final blocks = scratch.blocks;
+
+    for (var sy = 0; sy < 8; sy++) {
+      final yBase = sy * 16;
+      if (yBase > topY) {
+        result[sy] = SectionVisibilityMask.all.raw;
+        continue;
+      }
+
+      var opaqueCount = 0;
+      for (var ly = 0; ly < 16; ly++) {
+        final y = yBase + ly;
+        for (var lz = 0; lz < 16; lz++) {
+          final row = terrainCellIndex(0, y, lz);
+          for (var lx = 0; lx < 16; lx++) {
+            if (opaque[blocks[row + lx]]) opaqueCount++;
+          }
+        }
+      }
+      if (opaqueCount == 4096) {
+        result[sy] = SectionVisibilityMask.none.raw;
+        continue;
+      }
+      if (opaqueCount == 0) {
+        result[sy] = SectionVisibilityMask.all.raw;
+        continue;
+      }
+
+      visited.fillRange(0, 4096, 0);
+      var visMask = 0;
+
+      for (var idx = 0; idx < 4096; idx++) {
+        if (visited[idx] != 0) continue;
+        final sx = idx & 15;
+        final sz = (idx >> 4) & 15;
+        final sLocalY = idx >> 8;
+        if (opaque[blocks[terrainCellIndex(sx, yBase + sLocalY, sz)]]) continue;
+
+        visited[idx] = 1;
+        var head = 0;
+        var tail = 0;
+        queue[tail++] = idx;
+        var touches = 0;
+
+        while (head < tail) {
+          final cur = queue[head++];
+          final cx = cur & 15;
+          final cz = (cur >> 4) & 15;
+          final cy = cur >> 8;
+
+          if (cy == 0) touches |= 1 << 0;
+          if (cy == 15) touches |= 1 << 1;
+          if (cx == 0) touches |= 1 << 2;
+          if (cx == 15) touches |= 1 << 3;
+          if (cz == 0) touches |= 1 << 4;
+          if (cz == 15) touches |= 1 << 5;
+
+          if (cx > 0) {
+            final next = cur - 1;
+            if (visited[next] == 0 && !opaque[blocks[terrainCellIndex(cx - 1, yBase + cy, cz)]]) {
+              visited[next] = 1;
+              queue[tail++] = next;
+            }
+          }
+          if (cx < 15) {
+            final next = cur + 1;
+            if (visited[next] == 0 && !opaque[blocks[terrainCellIndex(cx + 1, yBase + cy, cz)]]) {
+              visited[next] = 1;
+              queue[tail++] = next;
+            }
+          }
+          if (cz > 0) {
+            final next = cur - 16;
+            if (visited[next] == 0 && !opaque[blocks[terrainCellIndex(cx, yBase + cy, cz - 1)]]) {
+              visited[next] = 1;
+              queue[tail++] = next;
+            }
+          }
+          if (cz < 15) {
+            final next = cur + 16;
+            if (visited[next] == 0 && !opaque[blocks[terrainCellIndex(cx, yBase + cy, cz + 1)]]) {
+              visited[next] = 1;
+              queue[tail++] = next;
+            }
+          }
+          if (cy > 0) {
+            final next = cur - 256;
+            if (visited[next] == 0 && !opaque[blocks[terrainCellIndex(cx, yBase + cy - 1, cz)]]) {
+              visited[next] = 1;
+              queue[tail++] = next;
+            }
+          }
+          if (cy < 15) {
+            final next = cur + 256;
+            if (visited[next] == 0 && !opaque[blocks[terrainCellIndex(cx, yBase + cy + 1, cz)]]) {
+              visited[next] = 1;
+              queue[tail++] = next;
+            }
+          }
+        }
+
+        if (touches != 0) {
+          for (var a = 0; a < 6; a++) {
+            if ((touches & (1 << a)) == 0) continue;
+            for (var b = a + 1; b < 6; b++) {
+              if ((touches & (1 << b)) == 0) continue;
+              visMask |= 1 << pairBit[a * 6 + b];
+            }
+          }
+        }
+      }
+      result[sy] = visMask;
+    }
+    return result;
+  }
+}
