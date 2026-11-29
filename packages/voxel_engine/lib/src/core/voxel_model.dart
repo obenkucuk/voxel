@@ -14,13 +14,14 @@ typedef ChunkKey = ({int x, int y, int z});
 
 /// Zero-cost 51-bit packed chunk coordinate key (17 bits/axis, safe on both
 /// native 64-bit ints and JavaScript 53-bit numbers; up to 2M cells per axis).
-extension type const _PackedChunkKey(int raw) {
+/// Supports non-negative chunk/region coordinates in `[0, 131071]`.
+extension type const PackedChunkKey(int raw) {
   static const _stride = 131072; // 1 << 17
   static const _strideSq = _stride * _stride;
 
-  factory _PackedChunkKey.fromCoords(int cx, int cy, int cz) => _PackedChunkKey(cx + (cy + cz * _stride) * _stride);
+  factory PackedChunkKey.fromCoords(int cx, int cy, int cz) => PackedChunkKey(cx + (cy + cz * _stride) * _stride);
 
-  factory _PackedChunkKey.fromKey(ChunkKey key) => _PackedChunkKey.fromCoords(key.x, key.y, key.z);
+  factory PackedChunkKey.fromKey(ChunkKey key) => PackedChunkKey.fromCoords(key.x, key.y, key.z);
 
   int get x => raw % _stride;
   int get y => (raw ~/ _stride) % _stride;
@@ -76,7 +77,7 @@ class VoxelModel implements VoxelGridReader {
     var totalRevision = 0;
     for (final entry in chunks) {
       final key = entry.key;
-      final packed = _PackedChunkKey.fromKey(key).raw;
+      final packed = PackedChunkKey.fromKey(key).raw;
       if (key.x < 0 ||
           key.y < 0 ||
           key.z < 0 ||
@@ -248,7 +249,7 @@ class VoxelModel implements VoxelGridReader {
     final flat = _flatChunks;
     if (flat == null) return;
     for (final entry in _chunks.entries) {
-      final key = _PackedChunkKey(entry.key);
+      final key = PackedChunkKey(entry.key);
       final cx = key.x, cy = key.y, cz = key.z;
       if (cx >= 0 && cx < _chunksX && cy >= 0 && cy < _chunksY && cz >= 0 && cz < _chunksZ) {
         flat[(cy * _chunksZ + cz) * _chunksX + cx] = entry.value;
@@ -284,15 +285,14 @@ class VoxelModel implements VoxelGridReader {
       }
       return flat[(cy * _chunksZ + cz) * _chunksX + cx];
     }
-    return cx < 0 || cy < 0 || cz < 0 ? null : _chunkByPacked(_PackedChunkKey.fromCoords(cx, cy, cz).raw);
+    return cx < 0 || cy < 0 || cz < 0 ? null : _chunkByPacked(PackedChunkKey.fromCoords(cx, cy, cz).raw);
   }
 
   int get chunkCount => _chunks.length;
-  Iterable<ChunkKey> get chunkKeys => _chunks.keys.map((raw) => _PackedChunkKey(raw).toChunkKey);
-  bool hasChunk(ChunkKey key) =>
-      key.x >= 0 && key.y >= 0 && key.z >= 0 && _chunkAtCoords(key.x, key.y, key.z) != null;
-  bool isChunkFullySolid(ChunkKey key) =>
-      key.x >= 0 && key.y >= 0 && key.z >= 0 && (_chunkAtCoords(key.x, key.y, key.z)?.isFullySolid ?? false);
+  Iterable<ChunkKey> get chunkKeys => _chunks.keys.map((raw) => PackedChunkKey(raw).toChunkKey);
+  bool hasChunk(ChunkKey key) => hasChunkAt(key.x, key.y, key.z);
+  bool hasChunkAt(int cx, int cy, int cz) => _chunkAtCoords(cx, cy, cz) != null;
+  bool isChunkFullySolid(ChunkKey key) => _chunkAtCoords(key.x, key.y, key.z)?.isFullySolid ?? false;
 
   /// Live read-only access for a synchronous scan; reacquire after model edits.
   @override
@@ -303,17 +303,17 @@ class VoxelModel implements VoxelGridReader {
 
   /// Source revision, including storage compaction; compare reader identity too
   /// because removing and recreating a chunk starts a new revision sequence.
-  int? chunkRevision(ChunkKey key) =>
-      key.x < 0 || key.y < 0 || key.z < 0 ? null : _chunkByPacked(_PackedChunkKey.fromKey(key).raw)?.revision;
+  int? chunkRevision(ChunkKey key) => chunkRevisionAt(key.x, key.y, key.z);
+  int? chunkRevisionAt(int cx, int cy, int cz) => _chunkAtCoords(cx, cy, cz)?.revision;
 
   /// Sparse entries retain insertion order; other storage scans local indices.
-  bool chunkHasSortedEntries(ChunkKey key) => key.x < 0 || key.y < 0 || key.z < 0
-      ? true
-      : _chunkByPacked(_PackedChunkKey.fromKey(key).raw)?.storageMode != VoxelStorageMode.sparse;
+  bool chunkHasSortedEntries(ChunkKey key) => chunkHasSortedEntriesAt(key.x, key.y, key.z);
+  bool chunkHasSortedEntriesAt(int cx, int cy, int cz) =>
+      _chunkAtCoords(cx, cy, cz)?.storageMode != VoxelStorageMode.sparse;
 
   void compactChunk(ChunkKey key) {
     if (key.x < 0 || key.y < 0 || key.z < 0) return;
-    _chunkByPacked(_PackedChunkKey.fromKey(key).raw)?.compact();
+    _chunkByPacked(PackedChunkKey.fromKey(key).raw)?.compact();
   }
 
   Map<String, Object> get storageStats {
@@ -352,7 +352,7 @@ class VoxelModel implements VoxelGridReader {
     // This renderer's solid blocks are opaque; empty cells have value zero.
     final color = argb >>> 24 == 0 ? 0 : argb | 0xFF000000;
     final cx = x >> 4, cy = y >> 4, cz = z >> 4;
-    final packed = _PackedChunkKey.fromCoords(cx, cy, cz).raw;
+    final packed = PackedChunkKey.fromCoords(cx, cy, cz).raw;
     final index = localIndex(x, y, z);
     var chunk = _chunkAtCoords(cx, cy, cz);
     final overrides = _durabilityOverrides;
@@ -434,7 +434,7 @@ class VoxelModel implements VoxelGridReader {
       final remove = <int>[];
       for (final entry in _chunks.entries) {
         final packed = entry.key;
-        final key = _PackedChunkKey(packed).toChunkKey;
+        final key = PackedChunkKey(packed).toChunkKey;
         final ox = key.x * 16, oy = key.y * 16, oz = key.z * 16;
         if (ox >= width || oy >= height || oz >= depth) {
           _blockCount -= entry.value.count;
@@ -526,7 +526,7 @@ class VoxelModel implements VoxelGridReader {
 
   Iterable<({int x, int y, int z, int color})> get blocks sync* {
     for (final entry in _chunks.entries) {
-      final key = _PackedChunkKey(entry.key);
+      final key = PackedChunkKey(entry.key);
       final ox = key.x * 16, oy = key.y * 16, oz = key.z * 16;
       for (final block in entry.value.entries) {
         final local = VoxelLocalIndex(block.index);
@@ -538,7 +538,7 @@ class VoxelModel implements VoxelGridReader {
   /// Iterate one allocated chunk without walking unrelated model data.
   Iterable<({int x, int y, int z, int color})> blocksInChunk(ChunkKey key) sync* {
     if (key.x < 0 || key.y < 0 || key.z < 0) return;
-    final chunk = _chunkByPacked(_PackedChunkKey.fromKey(key).raw);
+    final chunk = _chunkByPacked(PackedChunkKey.fromKey(key).raw);
     if (chunk == null) return;
     final ox = key.x * 16, oy = key.y * 16, oz = key.z * 16;
     for (final block in chunk.entries) {
@@ -560,7 +560,7 @@ class VoxelModel implements VoxelGridReader {
     for (var y = y0; y <= y1; y++) {
       for (var z = z0; z <= z1; z++) {
         for (var x = x0; x <= x1; x++) {
-          final chunk = _chunks[_PackedChunkKey.fromCoords(x, y, z).raw];
+          final chunk = _chunkAtCoords(x, y, z);
           if (chunk != null) result[(x: x, y: y, z: z)] = chunk;
         }
       }
@@ -635,7 +635,7 @@ class VoxelIndexedWriter {
         }
       }
       chunk.revision = buffer.revision;
-      result._chunks[_PackedChunkKey.fromKey(entry.key).raw] = chunk;
+      result._chunks[PackedChunkKey.fromKey(entry.key).raw] = chunk;
       result._setFlatChunk(entry.key.x, entry.key.y, entry.key.z, chunk);
       result._blockCount += buffer.count;
       result._revision += buffer.revision;

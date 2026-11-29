@@ -80,7 +80,7 @@ extension _VoxelRendererUploads on VoxelRenderer {
     _uploadBackpressured = false;
     upload.region.inFlight = false;
     upload.region.inFlightStep = 0;
-    if (retry && identical(_regions[upload.region.key], upload.region) && upload.region.needed) {
+    if (retry && identical(_regions[upload.region.packedKey], upload.region) && upload.region.needed) {
       _queue.put(upload.region);
     }
   }
@@ -89,7 +89,7 @@ extension _VoxelRendererUploads on VoxelRenderer {
     if (_uploads.isEmpty) return;
     List<_Upload>? stale;
     for (final upload in _uploads) {
-      if (!identical(_regions[upload.region.key], upload.region) ||
+      if (!identical(_regions[upload.region.packedKey], upload.region) ||
           upload.region.revision != upload.revision ||
           !upload.region.needed) {
         (stale ??= <_Upload>[]).add(upload);
@@ -110,7 +110,7 @@ extension _VoxelRendererUploads on VoxelRenderer {
       while (_uploads.isNotEmpty && !_failed) {
         final upload = _uploads.first;
         final region = upload.region;
-        if (!identical(_regions[region.key], region) || region.revision != upload.revision || !region.needed) {
+        if (!identical(_regions[region.packedKey], region) || region.revision != upload.revision || !region.needed) {
           _removeUpload(upload, retry: true);
           continue;
         }
@@ -190,8 +190,8 @@ extension _VoxelRendererUploads on VoxelRenderer {
   }
 
   void _release(_Region region) {
-    _cold.remove(region.key);
-    if (_smallCold.remove(region.key) != null) {
+    _cold.remove(region.packedKey);
+    if (_smallCold.remove(region.packedKey) != null) {
       _smallColdBytes -= region.bytes;
     }
     if (region.node != null) {

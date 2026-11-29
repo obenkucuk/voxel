@@ -1,8 +1,9 @@
 part of 'voxel_renderer.dart';
 
 class _Region {
-  _Region(this.key);
+  _Region(this.key) : packedKey = PackedChunkKey.fromKey(key).raw;
   final ChunkKey key;
+  final int packedKey;
   final center = vm.Vector3.zero();
   final half = vm.Vector3.zero();
   final boundCenter = vm.Vector3.zero();

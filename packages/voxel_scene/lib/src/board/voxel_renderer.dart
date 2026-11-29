@@ -77,12 +77,12 @@ class VoxelRenderer {
   final PreprocessedMaterial? referenceMaterial;
   bool _optimizedJoints = false;
   PreprocessedMaterial get _activeMaterial => _optimizedJoints || referenceMaterial == null ? material : referenceMaterial!;
-  final Map<ChunkKey, _Region> _regions = {};
+  final Map<int, _Region> _regions = HashMap();
   final _queue = _RegionHeap();
   // Only unneeded resident meshes are in this LRU. Active receivers/casters
   // cannot be evicted to make room for an unrelated background region.
-  final LinkedHashMap<ChunkKey, _Region> _cold = LinkedHashMap();
-  final LinkedHashMap<ChunkKey, _Region> _smallCold = LinkedHashMap();
+  final LinkedHashMap<int, _Region> _cold = LinkedHashMap();
+  final LinkedHashMap<int, _Region> _smallCold = LinkedHashMap();
   int _smallColdBytes = 0;
   final _clock = Stopwatch()..start();
   Timer? _expiry;
@@ -226,7 +226,11 @@ class VoxelRenderer {
   /// Whether the currently needed surface for this cell includes the latest edit.
   /// Offscreen/empty regions do not keep presentation-only arrivals alive.
   bool isSurfaceCurrent(VoxelCell cell) {
-    final region = _regions[(x: cell.x ~/ voxelRegionSize, y: cell.y ~/ voxelRegionSize, z: cell.z ~/ voxelRegionSize)];
+    final rx = cell.x ~/ voxelRegionSize;
+    final ry = cell.y ~/ voxelRegionSize;
+    final rz = cell.z ~/ voxelRegionSize;
+    if (rx < 0 || ry < 0 || rz < 0) return true;
+    final region = _regions[PackedChunkKey.fromCoords(rx, ry, rz).raw];
     return region == null || !region.needed || !region.dirty;
   }
 
@@ -270,28 +274,29 @@ class VoxelRenderer {
   }
 
   void _syncRegions() {
-    final wanted = <ChunkKey>{};
+    final wanted = HashSet<int>();
     for (final key in model.chunkKeys) {
-      wanted.add((x: key.x >> 1, y: key.y >> 1, z: key.z >> 1));
+      wanted.add(PackedChunkKey.fromCoords(key.x >> 1, key.y >> 1, key.z >> 1).raw);
     }
-    for (final key in _regions.keys.toList()) {
-      if (wanted.contains(key)) continue;
-      final region = _regions.remove(key)!;
+    for (final packed in _regions.keys.toList()) {
+      if (wanted.contains(packed)) continue;
+      final region = _regions.remove(packed)!;
       _queue.remove(region);
       _release(region);
     }
-    for (final key in wanted) {
-      _regions.putIfAbsent(key, () => _createRegion(key));
+    for (final packed in wanted) {
+      _regions.putIfAbsent(packed, () => _createRegion(PackedChunkKey(packed).toChunkKey));
     }
     _refreshIn = 0;
   }
 
   bool _regionNeeded(ChunkKey key) {
     if (key.x < 0 || key.y < 0 || key.z < 0) return false;
+    final baseX = key.x * 2, baseY = key.y * 2, baseZ = key.z * 2;
     for (var dy = 0; dy < 2; dy++) {
       for (var dz = 0; dz < 2; dz++) {
         for (var dx = 0; dx < 2; dx++) {
-          if (model.hasChunk((x: key.x * 2 + dx, y: key.y * 2 + dy, z: key.z * 2 + dz))) {
+          if (model.hasChunkAt(baseX + dx, baseY + dy, baseZ + dz)) {
             return true;
           }
         }
@@ -325,12 +330,14 @@ class VoxelRenderer {
     } else {
       final invalidation = VoxelMeshInvalidation(model, change);
       for (final key in invalidation.regions) {
+        if (key.x < 0 || key.y < 0 || key.z < 0) continue;
+        final packed = PackedChunkKey.fromKey(key).raw;
         if (_regionNeeded(key)) {
-          final region = _regions[key];
+          final region = _regions[packed];
           if (region == null) {
             // Keep discovery conservative: a new region may need a wider
             // coarse halo when the next visibility/LOD refresh runs.
-            _dirty(_regions[key] = _createRegion(key));
+            _dirty(_regions[packed] = _createRegion(key));
           } else if (invalidation.affects(
             key,
             step: _invalidationStep(region),
@@ -339,7 +346,7 @@ class VoxelRenderer {
             _dirty(region);
           }
         } else {
-          final removed = _regions.remove(key);
+          final removed = _regions.remove(packed);
           if (removed != null) {
             _queue.remove(removed);
             _release(removed);
@@ -549,17 +556,19 @@ class VoxelRenderer {
               padding: padding,
             );
         if (needed) {
-          _cold.remove(region.key);
-          if (_smallCold.remove(region.key) != null) {
+          _cold.remove(region.packedKey);
+          if (_smallCold.remove(region.packedKey) != null) {
             _smallColdBytes -= region.bytes;
           }
-        } else if (region.node != null && !_cold.containsKey(region.key) && !_smallCold.containsKey(region.key)) {
+        } else if (region.node != null &&
+            !_cold.containsKey(region.packedKey) &&
+            !_smallCold.containsKey(region.packedKey)) {
           region.lastNeeded = _clock.elapsedMicroseconds / 1e6;
           if (region.bytes < _smallMeshBytes) {
-            _smallCold[region.key] = region;
+            _smallCold[region.packedKey] = region;
             _smallColdBytes += region.bytes;
           } else {
-            _cold[region.key] = region;
+            _cold[region.packedKey] = region;
           }
         }
         region.needed = needed;
@@ -619,7 +628,7 @@ class VoxelRenderer {
         _Region? candidate;
         while ((candidate = _queue.pop()) != null) {
           final region = candidate!;
-          if (!identical(_regions[region.key], region) || !region.dirty || !region.needed) {
+          if (!identical(_regions[region.packedKey], region) || !region.dirty || !region.needed) {
             continue;
           }
           final coalesceMicros = editCoalesceInterval.inMicroseconds;
@@ -668,11 +677,11 @@ class VoxelRenderer {
                   region.inFlightStep = 0;
                   return;
                 }
-                if (!identical(_regions[region.key], region) || region.revision != revision || !region.needed) {
+                if (!identical(_regions[region.packedKey], region) || region.revision != revision || !region.needed) {
                   region.inFlight = false;
                   region.inFlightStep = 0;
                   _discardedJobs++;
-                  if (identical(_regions[region.key], region) && region.needed) {
+                  if (identical(_regions[region.packedKey], region) && region.needed) {
                     _queue.put(region);
                   }
                   _dispatchNext();
@@ -721,7 +730,7 @@ class VoxelRenderer {
     } finally {
       if (deferred != null) {
         for (final region in deferred) {
-          if (identical(_regions[region.key], region) && region.dirty && region.needed && !region.inFlight) {
+          if (identical(_regions[region.packedKey], region) && region.dirty && region.needed && !region.inFlight) {
             _queue.put(region);
           }
         }
