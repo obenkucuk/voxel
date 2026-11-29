@@ -73,9 +73,46 @@ class VoxelChunk implements VoxelChunkReader {
   final _freePalette = <int>[];
   int? _uniform;
   int count = 0, revision = 0;
+  VoxelChunkOccupancy? _occupancy;
+  Uint8List? _coarse4Counts;
 
   @override
-  VoxelChunkOccupancy? get occupancy => null;
+  VoxelChunkOccupancy? get occupancy {
+    if (count == 0 || isFullySolid) return null;
+    final cached = _occupancy;
+    if (cached != null) return cached;
+    final cells = Uint32List(128);
+    final coarse4 = Uint32List(2);
+    final counts = Uint8List(64);
+    final sparse = _sparse;
+    if (sparse != null) {
+      for (final i in sparse.keys) {
+        cells[i >> 5] |= 1 << (i & 31);
+        final sub = ((i >> 10) << 4) | (((i >> 6) & 3) << 2) | ((i >> 2) & 3);
+        if (counts[sub]++ == 0) coarse4[sub >> 5] |= 1 << (sub & 31);
+      }
+    } else if (_direct != null) {
+      final direct = _direct!;
+      for (var i = 0; i < voxelChunkVolume; i++) {
+        if (direct[i] != 0) {
+          cells[i >> 5] |= 1 << (i & 31);
+          final sub = ((i >> 10) << 4) | (((i >> 6) & 3) << 2) | ((i >> 2) & 3);
+          if (counts[sub]++ == 0) coarse4[sub >> 5] |= 1 << (sub & 31);
+        }
+      }
+    } else if (_indices != null) {
+      final indices = _indices!;
+      for (var i = 0; i < voxelChunkVolume; i++) {
+        if (indices[i] != 0) {
+          cells[i >> 5] |= 1 << (i & 31);
+          final sub = ((i >> 10) << 4) | (((i >> 6) & 3) << 2) | ((i >> 2) & 3);
+          if (counts[sub]++ == 0) coarse4[sub >> 5] |= 1 << (sub & 31);
+        }
+      }
+    }
+    _coarse4Counts = counts;
+    return _occupancy = VoxelChunkOccupancy(cells, coarse4);
+  }
 
   VoxelChunk();
 
@@ -317,8 +354,37 @@ class VoxelChunk implements VoxelChunkReader {
     if (previous == color) return false;
     revision++;
     if (_uniform != null) _expandUniform();
-    if (previous == 0) count++;
-    if (color == 0) count--;
+    if (previous == 0) {
+      count++;
+      final occ = _occupancy;
+      if (occ != null) {
+        if (count == voxelChunkVolume) {
+          _occupancy = null;
+          _coarse4Counts = null;
+        } else {
+          occ.cells[index >> 5] |= 1 << (index & 31);
+          final sub = ((index >> 10) << 4) | (((index >> 6) & 3) << 2) | ((index >> 2) & 3);
+          if (_coarse4Counts![sub]++ == 0) {
+            occ.coarse4[sub >> 5] |= 1 << (sub & 31);
+          }
+        }
+      }
+    } else if (color == 0) {
+      count--;
+      final occ = _occupancy;
+      if (occ != null) {
+        if (count == 0) {
+          _occupancy = null;
+          _coarse4Counts = null;
+        } else {
+          occ.cells[index >> 5] &= ~(1 << (index & 31));
+          final sub = ((index >> 10) << 4) | (((index >> 6) & 3) << 2) | ((index >> 2) & 3);
+          if (--_coarse4Counts![sub] == 0) {
+            occ.coarse4[sub >> 5] &= ~(1 << (sub & 31));
+          }
+        }
+      }
+    }
     final sparse = _sparse;
     if (sparse != null) {
       if (color == 0) {
@@ -418,6 +484,8 @@ class VoxelChunk implements VoxelChunkReader {
       _sparse = {};
       _direct = null;
       _uniform = null;
+      _occupancy = null;
+      _coarse4Counts = null;
       _dropPalette();
       revision++;
       return;

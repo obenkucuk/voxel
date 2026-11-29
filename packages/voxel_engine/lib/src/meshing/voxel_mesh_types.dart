@@ -66,6 +66,20 @@ class VoxelMeshJob {
     return true;
   }
 
+  VoxelChunkReader? chunkAt(int cx, int cy, int cz) {
+    final grid = _neighborhood;
+    if (grid != null) {
+      final lx = cx - _baseCx;
+      final ly = cy - _baseCy;
+      final lz = cz - _baseCz;
+      if (lx >= 0 && lx < 4 && ly >= 0 && ly < 4 && lz >= 0 && lz < 4) {
+        return grid[(ly << 4) | (lz << 2) | lx];
+      }
+      return null;
+    }
+    return chunks[(x: cx, y: cy, z: cz)];
+  }
+
   int colorAt(int x, int y, int z) {
     if (x < 0 || y < 0 || z < 0 || x >= width || y >= height || z >= depth) {
       return 0;

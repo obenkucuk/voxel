@@ -103,6 +103,9 @@ class _CompositeScratch {
   final _bitXY0 = Uint32List(s * b);
   final _bitXY1 = Uint32List(s * b);
   final _bitXYH = Uint8List(s * b);
+  final _paddedCoreBits = Uint32List(b * b);
+  final _paddedHaloBits = Uint8List(b * b);
+  bool _hasPaddedBits = false;
 
   static int _spread16(int x) {
     x = (x | (x << 8)) & 0x00FF00FF;
@@ -128,19 +131,30 @@ class _CompositeScratch {
     }
 
     // 1. X-pass: pack each 34-cell row into (ex0, ex1) + 2 halo bits.
+    final useCachedBits = _hasPaddedBits;
     for (var by = 0; by < b; by++) {
       final yBase = by * b * b;
       final rowBase = by * b;
       for (var bz = 0; bz < b; bz++) {
-        final src = yBase + bz * b;
-        var core = 0;
-        for (var x = 0; x < voxelRegionSize; x++) {
-          if (_blocks[src + 1 + x] != 0) core |= 1 << x;
-        }
-        core = core.toUnsigned(32);
-        final b0 = _blocks[src] != 0 ? 1 : 0;
-        final b33 = _blocks[src + voxelRegionSize + 1] != 0 ? 1 : 0;
         final slot = rowBase + bz;
+        final int core;
+        final int b0;
+        final int b33;
+        if (useCachedBits) {
+          core = _paddedCoreBits[slot];
+          final halo = _paddedHaloBits[slot];
+          b0 = halo & 1;
+          b33 = (halo >> 1) & 1;
+        } else {
+          final src = yBase + bz * b;
+          var mask = 0;
+          for (var x = 0; x < voxelRegionSize; x++) {
+            if (_blocks[src + 1 + x] != 0) mask |= 1 << x;
+          }
+          core = mask.toUnsigned(32);
+          b0 = _blocks[src] != 0 ? 1 : 0;
+          b33 = _blocks[src + voxelRegionSize + 1] != 0 ? 1 : 0;
+        }
         if (core == 0) {
           _bitX0[slot] = 0;
           _bitX1[slot] = 0;
@@ -235,6 +249,39 @@ class _CompositeScratch {
     directOccupiedX.fillRange(0, directOccupiedX.length, 0);
     directOccupiedY.fillRange(0, directOccupiedY.length, 0);
     directOccupiedZ.fillRange(0, directOccupiedZ.length, 0);
+    if (_hasPaddedBits) {
+      for (var y = 0; y < ny + 2; y++) {
+        final iy = y - 1;
+        final yBit = iy >= 0 && iy < 32 ? (1 << iy).toUnsigned(32) : 0;
+        final rowBase = y * b;
+        for (var z = 0; z < nz + 2; z++) {
+          final slot = rowBase + z;
+          final ox = _paddedCoreBits[slot];
+          final halo = _paddedHaloBits[slot];
+          if ((ox | halo) == 0) continue;
+          directOccupiedX[slot] = ox;
+          final iz = z - 1;
+          final zBit = iz >= 0 && iz < 32 ? (1 << iz).toUnsigned(32) : 0;
+          if (yBit == 0 && zBit == 0) continue;
+          if ((halo & 1) != 0) {
+            if (yBit != 0) directOccupiedY[z * b] |= yBit;
+            if (zBit != 0) directOccupiedZ[y] |= zBit;
+          }
+          if ((halo & 2) != 0 && nx == voxelRegionSize) {
+            if (yBit != 0) directOccupiedY[z * b + voxelRegionSize + 1] |= yBit;
+            if (zBit != 0) directOccupiedZ[(voxelRegionSize + 1) * b + y] |= zBit;
+          }
+          var bits = ox;
+          while (bits != 0) {
+            final x = _ctz32(bits) + 1;
+            if (yBit != 0) directOccupiedY[z * b + x] |= yBit;
+            if (zBit != 0) directOccupiedZ[x * b + y] |= zBit;
+            bits &= bits - 1;
+          }
+        }
+      }
+      return;
+    }
     for (var y = 0; y < ny + 2; y++) {
       final iy = y - 1;
       final yBit = iy >= 0 && iy < 32 ? (1 << iy).toUnsigned(32) : 0;
@@ -269,6 +316,7 @@ class _CompositeScratch {
   }
 
   void _downsampleBlocks(VoxelMeshJob job, int step, int ox, int oy, int oz) {
+    _hasPaddedBits = false;
     final n = voxelRegionSize ~/ step;
     for (var y = 0; y < n; y++) {
       for (var z = 0; z < n; z++) {
@@ -519,6 +567,7 @@ class _CompositeScratch {
   // those samples instead of retaining the sharp mesher's fine-cell halo,
   // otherwise the skin can acquire an unsupported region-edge fragment.
   void _loadRoundedBlocks(VoxelMeshJob job, int step, int ox, int oy, int oz) {
+    _hasPaddedBits = false;
     _blocks.fillRange(0, _blocks.length, 0);
     for (var y = -step; y <= voxelRegionSize; y += step) {
       for (var z = -step; z <= voxelRegionSize; z += step) {
@@ -579,17 +628,26 @@ class _CompositeScratch {
 
   void _loadBlocks(VoxelMeshJob job, int ox, int oy, int oz) {
     _blocks.fillRange(0, _blocks.length, 0);
+    _paddedCoreBits.fillRange(0, _paddedCoreBits.length, 0);
+    _paddedHaloBits.fillRange(0, _paddedHaloBits.length, 0);
+    _hasPaddedBits = true;
     if (job.step > 1) _rowBits.fillRange(0, _rowBits.length, 0);
     for (var y = -1; y <= voxelRegionSize; y++) {
       final gy = oy + y;
       if (gy < 0 || gy >= job.height) continue;
+      final cy = gy >> 4;
+      final by = y + 1;
       for (var z = -1; z <= voxelRegionSize; z++) {
         final gz = oz + z;
         if (gz < 0 || gz >= job.depth) continue;
-        final row = (z + 1) * b + (y + 1) * b * b;
+        final cz = gz >> 4;
+        final bz = z + 1;
+        final slot = by * b + bz;
+        final row = slot * b;
         final localRow = ((gz & 15) << 4) | ((gy & 15) << 8);
         final trackOccupancy = job.step > 1 && y >= 0 && y < voxelRegionSize && z >= 0 && z < voxelRegionSize;
-        var occupied = 0;
+        var coreBits = 0;
+        var haloBits = 0;
         var x = -1;
         while (x <= voxelRegionSize) {
           final gx = ox + x;
@@ -600,20 +658,52 @@ class _CompositeScratch {
           if (gx >= job.width) break;
           if (gx >= 0) {
             if (length > job.width - gx) length = job.width - gx;
-            final chunk = job.chunks[(x: gx >> 4, y: gy >> 4, z: gz >> 4)];
+            final chunk = job.chunkAt(gx >> 4, cy, cz);
             if (chunk != null) {
-              final source = localRow + (gx & 15);
-              final coreRun = trackOccupancy && x >= 0 && x < voxelRegionSize;
-              for (var i = 0; i < length; i++) {
-                final color = chunk.get(source + i);
-                _blocks[row + x + 1 + i] = color;
-                if (coreRun && color != 0) occupied |= 1 << (x + i);
+              final localX = gx & 15;
+              final source = localRow + localX;
+              final occ = chunk.occupancy;
+              int runMask;
+              if (occ != null) {
+                runMask = (occ.cells[localRow >> 5] >>> ((localRow & 31) + localX)) & ((1 << length) - 1);
+                var bits = runMask;
+                while (bits != 0) {
+                  final i = _ctz32(bits);
+                  _blocks[row + x + 1 + i] = chunk.get(source + i);
+                  bits &= bits - 1;
+                }
+              } else if (chunk.isFullySolid) {
+                runMask = (1 << length) - 1;
+                for (var i = 0; i < length; i++) {
+                  _blocks[row + x + 1 + i] = chunk.get(source + i);
+                }
+              } else {
+                runMask = 0;
+                for (var i = 0; i < length; i++) {
+                  final color = chunk.get(source + i);
+                  if (color != 0) {
+                    _blocks[row + x + 1 + i] = color;
+                    runMask |= 1 << i;
+                  }
+                }
+              }
+              if (runMask != 0) {
+                if (x < 0) {
+                  haloBits |= runMask & 1;
+                } else if (x == voxelRegionSize) {
+                  haloBits |= (runMask & 1) << 1;
+                } else {
+                  coreBits |= runMask << x;
+                }
               }
             }
           }
           x += length;
         }
-        if (trackOccupancy) _rowBits[z + y * voxelRegionSize] = occupied;
+        final unsignedCore = coreBits.toUnsigned(32);
+        _paddedCoreBits[slot] = unsignedCore;
+        _paddedHaloBits[slot] = haloBits;
+        if (trackOccupancy) _rowBits[z + y * voxelRegionSize] = unsignedCore;
       }
     }
   }

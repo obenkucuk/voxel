@@ -48,6 +48,12 @@ class VoxelRayIndex {
     final bits = Uint32List(147);
     if (source.isFullySolid) {
       bits.fillRange(0, bits.length, 0xffffffff);
+    } else if (source.occupancy case final occ?) {
+      bits.setRange(19, 147, occ.cells);
+      bits[1] = occ.coarse4[0];
+      bits[2] = occ.coarse4[1];
+      _collapse(bits, 19, 16, 3);
+      _collapse(bits, 1, 4, 0);
     } else if (model.chunkHasSortedEntries(key)) {
       // Ordered storage scans local indices directly without per-cell get() or
       // sync* generator overhead.
