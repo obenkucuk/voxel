@@ -13,6 +13,9 @@ extension type const SignedPackedChunkKey(int raw) {
   static const int _stride = 131072; // 1 << 17
   static const int _strideSq = _stride * _stride;
 
+  @pragma('vm:prefer-inline')
+  @pragma('dart2js:tryInline')
+  @pragma('wasm:prefer-inline')
   factory SignedPackedChunkKey.fromCoords(int cx, int cy, int cz) {
     assert(
       cx >= minCoord && cx <= maxCoord && cy >= minCoord && cy <= maxCoord && cz >= minCoord && cz <= maxCoord,
@@ -35,7 +38,7 @@ extension type const SignedPackedChunkKey(int raw) {
 /// signed 51-bit keys and arithmetic right shifts) and maintains an O(1) toroidal
 /// ring window around active chunks alongside an overflow table so scattered
 /// coordinates never clobber live chunks.
-class VoxelWorldGrid implements VoxelGridReader {
+final class VoxelWorldGrid implements VoxelGridReader {
   VoxelWorldGrid({int ringSize = 32, int sectionsY = 8, this.minChunkY = 0})
     : assert(ringSize > 0 && (ringSize & (ringSize - 1)) == 0, 'ringSize must be a power of two.'),
       assert(sectionsY > 0),
@@ -96,16 +99,25 @@ class VoxelWorldGrid implements VoxelGridReader {
   @override
   int get depth => maxZ - minZ;
 
+  @pragma('vm:prefer-inline')
+  @pragma('dart2js:tryInline')
+  @pragma('wasm:prefer-inline')
   int _slot(int cx, int sy, int cz) => ((cz & _ringMask) * _ringSize + (cx & _ringMask)) * _sectionsY + sy;
 
   @override
   VoxelChunkReader? chunkReader(ChunkKey key) => chunkAt(key.x, key.y, key.z);
 
   @override
+  @pragma('vm:prefer-inline')
+  @pragma('dart2js:tryInline')
+  @pragma('wasm:prefer-inline')
   VoxelChunkReader? chunkAt(int cx, int cy, int cz) => _chunkAt(cx, cy, cz);
 
   bool hasChunk(int cx, int cy, int cz) => _chunkAt(cx, cy, cz) != null;
 
+  @pragma('vm:prefer-inline')
+  @pragma('dart2js:tryInline')
+  @pragma('wasm:prefer-inline')
   VoxelChunk? _chunkAt(int cx, int cy, int cz) {
     final packed = SignedPackedChunkKey.fromCoords(cx, cy, cz).raw;
     final sy = cy - minChunkY;
@@ -117,6 +129,9 @@ class VoxelWorldGrid implements VoxelGridReader {
   }
 
   /// Reads the cell value at signed world cell `([x], [y], [z])`.
+  @pragma('vm:prefer-inline')
+  @pragma('dart2js:tryInline')
+  @pragma('wasm:prefer-inline')
   int cellAt(int x, int y, int z) {
     final chunk = _chunkAt(x >> 4, y >> 4, z >> 4);
     if (chunk == null) return 0;

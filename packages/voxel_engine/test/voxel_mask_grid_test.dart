@@ -247,4 +247,26 @@ void main() {
       );
     }
   });
+
+  test('VoxelMaskGrid plugs directly into raycastVoxels as a VoxelGridReader and overlay', () {
+    final model = VoxelModel(width: 16, height: 16, depth: 16)..setBlock(10, 4, 4, 0xFFFF0000);
+    final wall = VoxelMaskGrid(width: 16, height: 16, depth: 16, cells: const [(x: 5, y: 4, z: 4)]);
+
+    // Direct raycast on VoxelMaskGrid as VoxelGridReader.
+    final directHit = raycastVoxels(wall, 0.5, 4.5, 4.5, 1, 0, 0);
+    expect(directHit, isNotNull);
+    expect(directHit!.cell, (x: 5, y: 4, z: 4));
+
+    // VoxelMaskGrid passed directly as overlay blocks rays before reaching the model block at x=10.
+    final overlayHit = raycastVoxels(model, 0.5, 4.5, 4.5, 1, 0, 0, overlay: wall);
+    expect(overlayHit, isNotNull);
+    expect(overlayHit!.cell, (x: 5, y: 4, z: 4));
+
+    // ParallelOrderedRaycaster also accepts VoxelMaskGrid directly as overlay
+    // and hits the wall cell (5, 4, 4) -> index 1093 before the model cell (10, 4, 4) -> index 1098.
+    final parallel = ParallelOrderedRaycaster(model: model, overlay: wall, dx: 1, dy: 0, dz: 0);
+    expect(parallel.traceIndex(0.5, 4.5, 4.5), (4 * 16 + 4) * 16 + 5);
+    final unoccluded = ParallelOrderedRaycaster(model: model, dx: 1, dy: 0, dz: 0);
+    expect(unoccluded.traceIndex(0.5, 4.5, 4.5), (4 * 16 + 4) * 16 + 10);
+  });
 }

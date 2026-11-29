@@ -98,12 +98,7 @@ void main() {
           );
           jobs++;
         }
-        results.add({
-          'fixture': fixture.name,
-          'rounded': rounded,
-          'step': step,
-          'hash': signature(parts),
-        });
+        results.add({'fixture': fixture.name, 'rounded': rounded, 'step': step, 'hash': signature(parts)});
       }
     }
   }

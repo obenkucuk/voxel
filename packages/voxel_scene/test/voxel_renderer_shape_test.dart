@@ -90,7 +90,7 @@ class _Factory extends Fake implements VoxelGeometry {
   int trimCalls = 0;
   int createMicros = 3000;
   @override
-  Geometry create(VoxelMeshPart part, {bool optimized = false, double radius = 0}) {
+  Geometry create(VoxelMeshPart part, {double radius = 0}) {
     final result = _Geometry(radius, part.kind);
     created.add(result);
     // Force the upload budget to yield after one part, without GPU work.
@@ -743,14 +743,13 @@ void main() {
   });
 
   test('surface shading is uniform-only while physical mode expires old jobs', () async {
-    final material = _Material(), reference = _Material();
+    final material = _Material();
     renderer.dispose();
     renderer = VoxelRenderer(
       model: VoxelModel(width: 1, height: 1, depth: 1)..setBlock(0, 0, 0, 0xFFFF0000),
       worker: worker,
       geometry: factory,
       material: material,
-      referenceMaterial: reference,
       onError: (e) => fail('$e'),
       onWorkAvailable: () {},
       shape: const VoxelBlockShape(cubeCornerRadius: 2.5),
@@ -767,7 +766,6 @@ void main() {
     for (final enabled in [false, true, false]) {
       renderer.setRoundingShading(enabled);
       expect(material.parameters.floats['rounded_surface'], enabled ? 1 : 0);
-      expect(reference.parameters.floats['rounded_surface'], enabled ? 1 : 0);
     }
     await finish([part(VoxelMeshKind.faces)]);
     tick();

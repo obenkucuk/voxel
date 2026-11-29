@@ -14,22 +14,6 @@ out vec2 v_texture_coords_1;
 out vec4 v_color;
 out vec4 v_tangent;
 
-// Partial-joint caps use three cube-corner IDs in place of face extents.
-vec3 BackingCorner(uint code, uint corner, uint extents, float pitch) {
-  vec3 q = vec3(float(code & 127u), float((code >> 7u) & 127u),
-                float((code >> 14u) & 127u));
-  q += vec3(float(corner & 1u), float((corner >> 1u) & 1u),
-            float((corner >> 2u) & 1u));
-  uint strip_axis = (extents >> 9u) & 3u;
-  uint extra_spans = extents >> 11u;
-  if (extra_spans > 0u) {
-    q[int(strip_axis)] += float((corner >> strip_axis) & 1u) * float(extra_spans);
-  }
-  vec3 parity = mod(q, 2.0);
-  return floor(q * 0.5) +
-      (parity + (vec3(1.0) - 2.0 * parity) * voxel.shape.z) / pitch;
-}
-
 // Every integer code fits exactly within float32's 24 significant bits.
 void main() {
   uint code = uint(face_record.x);
@@ -50,30 +34,17 @@ void main() {
   float pitch = length(voxel.model_transform[0].xyz);
   vec3 parity = mod(position, 2.0);
   position = floor(position * 0.5) + parity / pitch;
-  // The CPU supplies the shared inward-offset contract. Core spans shrink,
-  // while supported joint spans expand into them to form one closed skin.
-  if (voxel.shape.y > 0.5) {
-    position += (vec3(1.0) - 2.0 * parity) * voxel.shape.z / pitch;
-  }
   uint rgb = uint(face_record.z);
   uint axis = face / 2u;
   float s = (face & 1u) == 0u ? 1.0 : -1.0;
   vec3 normal = vec3(axis == 0u ? s : 0.0, axis == 1u ? s : 0.0,
                      axis == 2u ? s : 0.0);
-  if (voxel.shape.y > 1.5) {
-    vec3 a = BackingCorner(code, extents & 7u, extents, pitch);
-    vec3 b = BackingCorner(code, (extents >> 3u) & 7u, extents, pitch);
-    vec3 c = BackingCorner(code, (extents >> 6u) & 7u, extents, pitch);
-    position = vertex == 0u ? a : vertex == 1u ? b : c;
-    normal = normalize(cross(b - a, c - a));
-  }
   vec4 world_position = voxel.model_transform * vec4(position, 1.0);
   v_position = world_position.xyz;
   v_normal = normalize(mat3(voxel.model_transform) * normal);
   v_viewvector = frame_info.camera_position - world_position.xyz;
   v_texture_coords = position.xy;
-  v_texture_coords_1 = voxel.shape.y > 0.5 ? vec2(0.0, -1.0) :
-                       vec2(position.z, float(face));
+  v_texture_coords_1 = vec2(position.z, float(face));
   vec3 srgb = vec3(float((rgb >> 16u) & 255u),
                    float((rgb >> 8u) & 255u), float(rgb & 255u)) / 255.0;
   vec3 linear_rgb = mix(srgb / 12.92, pow((srgb + 0.055) / 1.055, vec3(2.4)),

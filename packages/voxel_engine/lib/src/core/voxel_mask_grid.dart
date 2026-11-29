@@ -12,7 +12,7 @@ typedef VoxelMaskFace = ({int axis, int sign, int plane, int u, int v, int width
 /// Serves as the shared bitmask substrate for permanent obstacle layers (walls,
 /// layer masks), fast 32-bit binary greedy meshing, and hierarchical zero-alloc
 /// boundary-closed DDA ray traversal.
-final class VoxelMaskGrid {
+final class VoxelMaskGrid implements VoxelGridReader {
   /// Builds an immutable bitmask grid validated within `0..width/height/depth`.
   factory VoxelMaskGrid({
     required int width,
@@ -73,7 +73,21 @@ final class VoxelMaskGrid {
   static const int _maxFlatChunks = 4096;
 
   /// Board dimensions in integer grid cells.
+  @override
   final int width, height, depth;
+
+  @override
+  int get minX => 0;
+  @override
+  int get minY => 0;
+  @override
+  int get minZ => 0;
+  @override
+  int get maxX => width;
+  @override
+  int get maxY => height;
+  @override
+  int get maxZ => depth;
 
   /// Total occupied cell count.
   final int length;
@@ -92,6 +106,10 @@ final class VoxelMaskGrid {
   Iterable<VoxelMaskChunk> get chunks => _chunks.values;
 
   /// Looks up an occupied `16³` chunk by chunk coordinates, or `null` if air.
+  @override
+  @pragma('vm:prefer-inline')
+  @pragma('dart2js:tryInline')
+  @pragma('wasm:prefer-inline')
   VoxelMaskChunk? chunkAt(int cx, int cy, int cz) {
     if (cx < 0 || cy < 0 || cz < 0 || cx >= _chunksX || cy >= _chunksY || cz >= _chunksZ) {
       return null;
@@ -102,6 +120,12 @@ final class VoxelMaskGrid {
     }
     return _chunks[packChunkKey(cx, cy, cz)];
   }
+
+  @override
+  @pragma('vm:prefer-inline')
+  @pragma('dart2js:tryInline')
+  @pragma('wasm:prefer-inline')
+  VoxelMaskChunk? chunkReader(ChunkKey key) => chunkAt(key.x, key.y, key.z);
 
   /// Packs non-negative chunk coordinates (`0..131071`) into the canonical
   /// Web-safe 51-bit [PackedChunkKey] layout.
@@ -300,7 +324,10 @@ final class VoxelMaskGrid {
 }
 
 /// One occupied `16³` bitmask chunk with a `4×4×4` subchunk summary mask.
-final class VoxelMaskChunk {
+/// Implements [VoxelChunkReader] so [VoxelMaskGrid] plugs directly into
+/// [raycastVoxels] and [ParallelOrderedRaycaster] without copying into a
+/// 32-bit [VoxelModel].
+final class VoxelMaskChunk implements VoxelChunkReader {
   VoxelMaskChunk._(this.cx, this.cy, this.cz);
 
   /// Chunk coordinates in `16`-cell steps.
@@ -312,13 +339,52 @@ final class VoxelMaskChunk {
   /// `64`-bit (`2 × uint32`) summary mask for `4×4×4` bricks inside this chunk.
   final Uint32List subMask = Uint32List(2);
 
+  late final VoxelChunkOccupancy _occupancy = VoxelChunkOccupancy(bits, subMask);
+
+  @override
+  @pragma('vm:prefer-inline')
+  @pragma('dart2js:tryInline')
+  @pragma('wasm:prefer-inline')
+  int get(int index) => (bits[index >> 5] & (1 << (index & 31))) != 0 ? 0xFFFFFFFF : 0;
+
+  @override
+  bool get isFullySolid {
+    for (var i = 0; i < 128; i++) {
+      if (bits[i] != 0xFFFFFFFF) return false;
+    }
+    return true;
+  }
+
+  @override
+  VoxelChunkOccupancy get occupancy => _occupancy;
+
+  @override
+  void forEachOccupied(void Function(int index, int color) visit) {
+    for (var w = 0; w < bits.length; w++) {
+      var word = bits[w];
+      if (word == 0) continue;
+      final base = w << 5;
+      while (word != 0) {
+        final bit = ctz32(word);
+        visit(base | bit, 0xFFFFFFFF);
+        word &= word - 1;
+      }
+    }
+  }
+
   /// Whether local coordinate `(lx, ly, lz)` (`0..15`) is occupied.
+  @pragma('vm:prefer-inline')
+  @pragma('dart2js:tryInline')
+  @pragma('wasm:prefer-inline')
   bool containsLocal(int lx, int ly, int lz) {
     final index = (ly << 8) | (lz << 4) | lx;
     return (bits[index >> 5] & (1 << (index & 31))) != 0;
   }
 
   /// Whether the `4×4×4` subchunk `(sx, sy, sz)` (`0..3`) has any occupied bit.
+  @pragma('vm:prefer-inline')
+  @pragma('dart2js:tryInline')
+  @pragma('wasm:prefer-inline')
   bool hasSubchunk(int sx, int sy, int sz) => (subMask[sy >> 1] & (1 << (((sy & 1) << 4) | (sz << 2) | sx))) != 0;
 
   /// Invokes [action] with global `(x, y, z)` for every set bit in this chunk.

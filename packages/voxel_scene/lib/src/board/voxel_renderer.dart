@@ -32,7 +32,6 @@ final class VoxelRenderer {
     required this.onError,
     required this.geometry,
     required this.material,
-    this.referenceMaterial,
     required this.onWorkAvailable,
     this.renderColors = const {},
     this._shape = const VoxelBlockShape(),
@@ -75,10 +74,6 @@ final class VoxelRenderer {
   final void Function() onWorkAvailable;
   final root = Node();
   final PreprocessedMaterial material;
-  final PreprocessedMaterial? referenceMaterial;
-  bool _optimizedJoints = false;
-  PreprocessedMaterial get _activeMaterial =>
-      _optimizedJoints || referenceMaterial == null ? material : referenceMaterial!;
   final Map<int, _Region> _regions = HashMap();
   final _queue = _RegionHeap();
   // Only unneeded resident meshes are in this LRU. Active receivers/casters
@@ -177,8 +172,7 @@ final class VoxelRenderer {
           : (_profileLastCommitMicros - _profileStart) / 1000,
       'regions': _regions.length,
       'visibilityEnabled': _visibilityEnabled,
-      'jointAlgorithm': _optimizedJoints ? 'optimized' : 'reference',
-      'jointCoreFraction': _activeMaterial.parameters.getFloat('core_fraction'),
+      'jointCoreFraction': material.parameters.getFloat('core_fraction'),
       ...model.storageStats,
       ...worker.measurementStats,
       'meshConcurrency': _meshConcurrency,
@@ -435,46 +429,14 @@ final class VoxelRenderer {
   }
 
   void _updateMaterialParams() {
-    for (final value in [material, ?referenceMaterial]) {
-      value.parameters
-        ..setFloat('rounded_surface', roundingShading ? 1 : 0)
-        ..setFloat('core_fraction', _jointShadingEnabled ? 1 / shape.pitch : 1)
-        ..setColor('filler_color', const Color(0xFF48505A));
-    }
-  }
-
-  /// Swap paired vertex/material programs while retaining all geometry buffers.
-  /// The candidate is loaded only outside release for numerical A/B runs.
-  void setJointAlgorithm(bool optimized) {
-    if (_optimizedJoints == optimized) return;
-    if (optimized && identical(material, referenceMaterial)) {
-      throw StateError('Candidate shader is unavailable in release.');
-    }
-    if (!optimized && referenceMaterial == null) {
-      throw StateError('Reference shader is unavailable in release.');
-    }
-    _optimizedJoints = optimized;
-    void update(Node node) {
-      for (final child in node.children) {
-        final mesh = child.mesh;
-        if (mesh == null) continue;
-        final meshGeometry = mesh.primitives.single.geometry;
-        geometry.selectVertexShader(meshGeometry, optimized: optimized);
-        child.mesh = _createPartMesh(meshGeometry);
-      }
-    }
-
-    for (final region in _regions.values) {
-      if (region.node != null) update(region.node!);
-    }
-    for (final upload in _uploads) {
-      update(upload.node);
-    }
-    onWorkAvailable();
+    material.parameters
+      ..setFloat('rounded_surface', roundingShading ? 1 : 0)
+      ..setFloat('core_fraction', _jointShadingEnabled ? 1 / shape.pitch : 1)
+      ..setColor('filler_color', const Color(0xFF48505A));
   }
 
   Mesh _createPartMesh(Geometry meshGeometry) {
-    final mesh = Mesh(meshGeometry, _activeMaterial);
+    final mesh = Mesh(meshGeometry, material);
     mesh.primitives.single.drawSelector = geometry.drawSelectorFor(meshGeometry);
     return mesh;
   }

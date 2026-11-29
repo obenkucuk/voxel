@@ -140,7 +140,7 @@ extension _VoxelRendererUploads on VoxelRenderer {
           }
           upload.nextPart++;
           final partStart = watch.elapsedMicroseconds;
-          final meshGeometry = geometry.create(part, optimized: _optimizedJoints, radius: shape.cornerRadius);
+          final meshGeometry = geometry.create(part, radius: shape.cornerRadius);
           upload.node.add(
             Node(mesh: _createPartMesh(meshGeometry))
               ..shadowStatic = true

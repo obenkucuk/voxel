@@ -43,7 +43,10 @@ abstract interface class ChunkMeshSink {
 /// Manages the active chunk window, async generation/meshing dispatch,
 /// edit deltas across dimensions, per-column revisions, and per-frame budget
 /// commits to [sink].
-class ChunkStreamer {
+///
+/// Implements [VoxelQuery] directly so streamed worlds plug into unified
+/// raycasting and physics without wrapper adapters.
+final class ChunkStreamer implements VoxelQuery {
   ChunkStreamer({required this.table, required this.sink, this.loadRadius = 8}) : unloadRadius = loadRadius + 2;
 
   /// Microseconds [update] spends landing finished meshes per frame.
@@ -72,6 +75,7 @@ class ChunkStreamer {
   @pragma('wasm:prefer-inline')
   static int keyOf(int cx, int cz) => PackedChunkPos.fromCoords(cx, cz).raw;
 
+  @override
   final VoxelBlockTable table;
   final ChunkMeshSink sink;
 
@@ -83,8 +87,8 @@ class ChunkStreamer {
   late final Map<ChunkPos, Uint8List> chunks = UnmodifiableMapView(_chunks);
 
   final Map<ChunkPos, Uint8List> _chunks = {};
-  final Map<int, Uint8List> _chunksByKey = {};
-  final Map<int, int> _revisions = {};
+  final HashMap<int, Uint8List> _chunksByKey = HashMap();
+  final HashMap<int, int> _revisions = HashMap();
   int _nextRevision = 1;
 
   int get chunksBuilt => _chunksBuilt;
@@ -102,8 +106,8 @@ class ChunkStreamer {
   final Set<ChunkPos> _pendingSet = {};
   ChunkPos _center = (x: 999999, z: 999999);
 
-  final Map<int, Uint8List> _lightSky = {};
-  final Map<int, Uint8List> _lightBlock = {};
+  final HashMap<int, Uint8List> _lightSky = HashMap();
+  final HashMap<int, Uint8List> _lightBlock = HashMap();
   final Map<ChunkPos, int> _aoVerts = {};
 
   int dimension = 0;
@@ -328,6 +332,7 @@ class ChunkStreamer {
     }
   }
 
+  @override
   int getBlockXYZ(int x, int y, int z) {
     if (y < 0 || y >= ChunkSize.sizeY) return VoxelBlockTable.air;
     final blocks = _chunksByKey[keyOf(x >> ChunkSize.shiftX, z >> ChunkSize.shiftZ)];

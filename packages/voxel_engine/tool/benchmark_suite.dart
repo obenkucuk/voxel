@@ -23,13 +23,7 @@ double _p95(List<double> values) {
 
 final double _ticksToMicros = 1000000.0 / Stopwatch().frequency;
 
-Map<String, Object> _measure(
-  String name,
-  int Function() body, {
-  int warmup = 2,
-  int samples = 9,
-  String unit = 'us',
-}) {
+Map<String, Object> _measure(String name, int Function() body, {int warmup = 2, int samples = 9, String unit = 'us'}) {
   var sink = 0;
   for (var i = 0; i < warmup; i++) {
     sink ^= body();
@@ -170,45 +164,48 @@ void main(List<String> args) {
 
   // 3. Incremental single-cell removal remesh (warm cache, 32 edits)
   final allCells = model.blocks.toList();
-  final editCells = [
-    for (var i = 0; i < 32; i++) allCells[i * math.max(1, allCells.length ~/ 32)],
-  ];
+  final editCells = [for (var i = 0; i < 32; i++) allCells[i * math.max(1, allCells.length ~/ 32)]];
   results.add(
-    _measure('meshing.incremental_32_removals', () {
-      final working = _cloneModel(model);
-      final mesher = VoxelMesher();
-      for (final r in regions) {
-        mesher.mesh(
-          VoxelMeshJob(
-            region: r,
-            chunks: working.regionChunks(r, voxelRegionSize),
-            width: working.width,
-            height: working.height,
-            depth: working.depth,
-            rounded: true,
-          ),
-        );
-      }
-      var records = 0;
-      for (final cell in editCells) {
-        working.setBlock(cell.x, cell.y, cell.z, 0);
-        final r = (x: cell.x >> 5, y: cell.y >> 5, z: cell.z >> 5);
-        final parts = mesher.mesh(
-          VoxelMeshJob(
-            region: r,
-            chunks: working.regionChunks(r, voxelRegionSize),
-            width: working.width,
-            height: working.height,
-            depth: working.depth,
-            rounded: true,
-          ),
-        );
-        for (final p in parts) {
-          records += p.records.length;
+    _measure(
+      'meshing.incremental_32_removals',
+      () {
+        final working = _cloneModel(model);
+        final mesher = VoxelMesher();
+        for (final r in regions) {
+          mesher.mesh(
+            VoxelMeshJob(
+              region: r,
+              chunks: working.regionChunks(r, voxelRegionSize),
+              width: working.width,
+              height: working.height,
+              depth: working.depth,
+              rounded: true,
+            ),
+          );
         }
-      }
-      return records;
-    }, warmup: 1, samples: 5),
+        var records = 0;
+        for (final cell in editCells) {
+          working.setBlock(cell.x, cell.y, cell.z, 0);
+          final r = (x: cell.x >> 5, y: cell.y >> 5, z: cell.z >> 5);
+          final parts = mesher.mesh(
+            VoxelMeshJob(
+              region: r,
+              chunks: working.regionChunks(r, voxelRegionSize),
+              width: working.width,
+              height: working.height,
+              depth: working.depth,
+              rounded: true,
+            ),
+          );
+          for (final p in parts) {
+            records += p.records.length;
+          }
+        }
+        return records;
+      },
+      warmup: 1,
+      samples: 5,
+    ),
   );
 
   // 4. VoxelMaskGrid greedy meshing + hierarchical raycast
@@ -321,7 +318,11 @@ void main(List<String> args) {
   }
   final bvh = VoxelShapeBvh.shapes(shapes);
   final bvhRays = List.generate(512, (_) {
-    final o = vm.Vector3(-4.0 + rng.nextDouble() * 56.0, -4.0 + rng.nextDouble() * 32.0, -4.0 + rng.nextDouble() * 26.0);
+    final o = vm.Vector3(
+      -4.0 + rng.nextDouble() * 56.0,
+      -4.0 + rng.nextDouble() * 32.0,
+      -4.0 + rng.nextDouble() * 26.0,
+    );
     final t = vm.Vector3(rng.nextDouble() * 48.0, rng.nextDouble() * 24.0, rng.nextDouble() * 18.0);
     return (o: o, d: t - o);
   });
@@ -343,12 +344,8 @@ void main(List<String> args) {
     insertionOrder: model.chunkKeys.toList(),
     sourceSha256: '0' * 64,
   );
-  results.add(
-    _measure('codec.compiled_decode', () => VoxelCompiledCodec.decode(compiledBytes).blockCount),
-  );
-  final chunkSnapshots = [
-    for (final key in model.chunkKeys) VoxelSnapshotCodec.encode(model.chunkReader(key)!),
-  ];
+  results.add(_measure('codec.compiled_decode', () => VoxelCompiledCodec.decode(compiledBytes).blockCount));
+  final chunkSnapshots = [for (final key in model.chunkKeys) VoxelSnapshotCodec.encode(model.chunkReader(key)!)];
   results.add(
     _measure('codec.snapshot_decode_all_chunks', () {
       var count = 0;
@@ -364,7 +361,9 @@ void main(List<String> args) {
     return;
   }
 
-  stdout.writeln('voxel_engine benchmark suite (48³ carved model, ${model.blockCount} blocks, ${regions.length} regions)');
+  stdout.writeln(
+    'voxel_engine benchmark suite (48³ carved model, ${model.blockCount} blocks, ${regions.length} regions)',
+  );
   stdout.writeln('------------------------------------------------------------------------');
   stdout.writeln('${'Benchmark'.padRight(40)} ${'Median (µs)'.padLeft(12)} ${'P95 (µs)'.padLeft(12)}');
   stdout.writeln('------------------------------------------------------------------------');

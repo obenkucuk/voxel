@@ -216,6 +216,9 @@ VoxelHit? raycastVoxels(
   return null;
 }
 
+@pragma('vm:prefer-inline')
+@pragma('dart2js:tryInline')
+@pragma('wasm:prefer-inline')
 int _stepsBefore(double deadline, double next, double delta) =>
     next < deadline ? ((deadline - next) / delta).ceil() : 0;
 

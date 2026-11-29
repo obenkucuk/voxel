@@ -101,10 +101,6 @@ class VoxelGeometry {
   );
   static bool _isBox(VoxelMeshKind kind) => kind == VoxelMeshKind.roundedCubes;
 
-  void selectVertexShader(Geometry geometry, {required bool optimized}) => geometry.setVertexShader(
-    _library[geometry is _VoxelBatch && _isBox(geometry.kind) ? 'VoxelRounded' : 'VoxelFaces']!,
-  );
-
   void setCornerRadius(Geometry geometry, double radius) {
     if (geometry is _VoxelBatch) geometry.radius = radius;
   }
@@ -133,7 +129,7 @@ class VoxelGeometry {
 
   void trimBufferPool({int maxBytes = 4 * 1024 * 1024}) => _recordStore.trim(maxBytes: maxBytes);
 
-  Geometry create(VoxelMeshPart part, {bool optimized = false, double radius = 0}) {
+  Geometry create(VoxelMeshPart part, {double radius = 0}) {
     final rounded = _isBox(part.kind);
     final uploaded = _recordStore.uploadPart(part);
     final batch = _VoxelBatch(part.count, part.kind, radius, uploaded.lease)
