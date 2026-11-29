@@ -123,9 +123,9 @@ final class ChunkStreamer implements VoxelQuery {
   final Set<ChunkPos> _remeshAgain = {};
   (Object, StackTrace)? _jobError;
 
-  bool get isIdle => _pending.isEmpty && _genInflight.isEmpty && _meshInflight.isEmpty && _surfaceReady.isEmpty;
+  bool get isIdle => _pendingSet.isEmpty && _genInflight.isEmpty && _meshInflight.isEmpty && _surfaceReady.isEmpty;
   int get loadedChunkCount => _chunks.length;
-  int get pendingCount => _pending.length;
+  int get pendingCount => _pendingSet.length;
   int get meshCount => _meshed.length;
 
   /// Latest column revision (monotonically increased on generation and edits).
@@ -159,18 +159,37 @@ final class ChunkStreamer implements VoxelQuery {
   void refresh() => _center = (x: 999999, z: 999999);
 
   void trimWindow() {
-    for (final pos in _meshed.toList()) {
-      if ((pos.x - _center.x).abs() > loadRadius || (pos.z - _center.z).abs() > loadRadius) _unload(pos);
+    List<ChunkPos>? toUnload;
+    for (final pos in _meshed) {
+      if ((pos.x - _center.x).abs() > loadRadius || (pos.z - _center.z).abs() > loadRadius) {
+        (toUnload ??= <ChunkPos>[]).add(pos);
+      }
     }
-    for (final pos in _chunks.keys.toList()) {
-      if ((pos.x - _center.x).abs() > loadRadius + 1 || (pos.z - _center.z).abs() > loadRadius + 1) _dropChunk(pos);
+    if (toUnload != null) {
+      for (final pos in toUnload) {
+        _unload(pos);
+      }
+    }
+    List<ChunkPos>? toDrop;
+    for (final pos in _chunks.keys) {
+      if ((pos.x - _center.x).abs() > loadRadius + 1 || (pos.z - _center.z).abs() > loadRadius + 1) {
+        (toDrop ??= <ChunkPos>[]).add(pos);
+      }
+    }
+    if (toDrop != null) {
+      for (final pos in toDrop) {
+        _dropChunk(pos);
+      }
     }
   }
 
   void _refreshWindow() {
     final remeshes = [
       for (final p in _pending)
-        if (_meshed.contains(p) && (p.x - _center.x).abs() <= unloadRadius && (p.z - _center.z).abs() <= unloadRadius)
+        if (_pendingSet.contains(p) &&
+            _meshed.contains(p) &&
+            (p.x - _center.x).abs() <= unloadRadius &&
+            (p.z - _center.z).abs() <= unloadRadius)
           p,
     ];
     _pending.clear();
@@ -187,11 +206,27 @@ final class ChunkStreamer implements VoxelQuery {
       final p = remeshes[i];
       if (_pendingSet.add(p)) _pending.addFirst(p);
     }
-    for (final pos in _meshed.toList()) {
-      if ((pos.x - _center.x).abs() > unloadRadius || (pos.z - _center.z).abs() > unloadRadius) _unload(pos);
+    List<ChunkPos>? toUnload;
+    for (final pos in _meshed) {
+      if ((pos.x - _center.x).abs() > unloadRadius || (pos.z - _center.z).abs() > unloadRadius) {
+        (toUnload ??= <ChunkPos>[]).add(pos);
+      }
     }
-    for (final pos in _chunks.keys.toList()) {
-      if ((pos.x - _center.x).abs() > unloadRadius + 1 || (pos.z - _center.z).abs() > unloadRadius + 1) _dropChunk(pos);
+    if (toUnload != null) {
+      for (final pos in toUnload) {
+        _unload(pos);
+      }
+    }
+    List<ChunkPos>? toDrop;
+    for (final pos in _chunks.keys) {
+      if ((pos.x - _center.x).abs() > unloadRadius + 1 || (pos.z - _center.z).abs() > unloadRadius + 1) {
+        (toDrop ??= <ChunkPos>[]).add(pos);
+      }
+    }
+    if (toDrop != null) {
+      for (final pos in toDrop) {
+        _dropChunk(pos);
+      }
     }
   }
 
@@ -202,17 +237,19 @@ final class ChunkStreamer implements VoxelQuery {
       Error.throwWithStackTrace(failed.$1, failed.$2);
     }
     final sw = Stopwatch()..start();
-    final applied = <ChunkPos>[];
+    List<ChunkPos>? applied;
     for (final e in _surfaceReady.entries) {
       if (_chunks.containsKey(e.key)) _apply(e.key, e.value);
-      applied.add(e.key);
+      (applied ??= <ChunkPos>[]).add(e.key);
       if (sw.elapsedMicroseconds >= frameBudgetUsec) break;
     }
-    for (final pos in applied) {
-      _surfaceReady.remove(pos);
-      if (!_remeshAgain.remove(pos)) {
-        _pending.remove(pos);
-        _pendingSet.remove(pos);
+    if (applied != null) {
+      for (final pos in applied) {
+        _surfaceReady.remove(pos);
+        if (!_remeshAgain.remove(pos)) {
+          // O(1) lazy deletion; stale queue entries are skipped/trimmed in _dispatch().
+          _pendingSet.remove(pos);
+        }
       }
     }
     _dispatch();
@@ -221,8 +258,18 @@ final class ChunkStreamer implements VoxelQuery {
   void _dispatch() {
     final j = jobs;
     if (j == null) return;
-    for (final pos in List.of(_pending)) {
+    while (_pending.isNotEmpty && !_pendingSet.contains(_pending.first)) {
+      _pending.removeFirst();
+    }
+    if (_pendingSet.isEmpty) {
+      _pending.clear();
+      return;
+    }
+    final len = _pending.length;
+    for (var i = 0; i < len; i++) {
       if (_genInflight.length + _meshInflight.length >= maxInflight) return;
+      final pos = _pending[i];
+      if (!_pendingSet.contains(pos)) continue;
       if (_meshInflight.contains(pos) || _surfaceReady.containsKey(pos)) continue;
       var ringReady = true;
       for (final o in ring) {

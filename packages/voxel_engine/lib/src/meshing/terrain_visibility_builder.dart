@@ -20,6 +20,9 @@ extension type const SectionVisibilityMask(int raw) {
 
 /// Computes 15-bit per-section cave visibility masks (`Uint16List(8)`) for a
 /// `16×128×16` terrain chunk using flood-fill over non-opaque cells.
+///
+/// Uses a `512`-byte `Uint32List(128)` bitset (8× smaller than a byte table)
+/// and exits each section early as soon as all 6 faces are mutually connected.
 final class TerrainVisibilityBuilder {
   const TerrainVisibilityBuilder();
 
@@ -64,17 +67,19 @@ final class TerrainVisibilityBuilder {
         continue;
       }
 
-      visited.fillRange(0, 4096, 0);
+      visited.fillRange(0, 128, 0);
       var visMask = 0;
 
       for (var idx = 0; idx < 4096; idx++) {
-        if (visited[idx] != 0) continue;
+        final word = idx >> 5;
+        final bit = 1 << (idx & 31);
+        if ((visited[word] & bit) != 0) continue;
         final sx = idx & 15;
         final sz = (idx >> 4) & 15;
         final sLocalY = idx >> 8;
         if (opaque[blocks[terrainCellIndex(sx, yBase + sLocalY, sz)]]) continue;
 
-        visited[idx] = 1;
+        visited[word] |= bit;
         var head = 0;
         var tail = 0;
         queue[tail++] = idx;
@@ -95,48 +100,64 @@ final class TerrainVisibilityBuilder {
 
           if (cx > 0) {
             final next = cur - 1;
-            if (visited[next] == 0 && !opaque[blocks[terrainCellIndex(cx - 1, yBase + cy, cz)]]) {
-              visited[next] = 1;
+            final nw = next >> 5;
+            final nb = 1 << (next & 31);
+            if ((visited[nw] & nb) == 0 && !opaque[blocks[terrainCellIndex(cx - 1, yBase + cy, cz)]]) {
+              visited[nw] |= nb;
               queue[tail++] = next;
             }
           }
           if (cx < 15) {
             final next = cur + 1;
-            if (visited[next] == 0 && !opaque[blocks[terrainCellIndex(cx + 1, yBase + cy, cz)]]) {
-              visited[next] = 1;
+            final nw = next >> 5;
+            final nb = 1 << (next & 31);
+            if ((visited[nw] & nb) == 0 && !opaque[blocks[terrainCellIndex(cx + 1, yBase + cy, cz)]]) {
+              visited[nw] |= nb;
               queue[tail++] = next;
             }
           }
           if (cz > 0) {
             final next = cur - 16;
-            if (visited[next] == 0 && !opaque[blocks[terrainCellIndex(cx, yBase + cy, cz - 1)]]) {
-              visited[next] = 1;
+            final nw = next >> 5;
+            final nb = 1 << (next & 31);
+            if ((visited[nw] & nb) == 0 && !opaque[blocks[terrainCellIndex(cx, yBase + cy, cz - 1)]]) {
+              visited[nw] |= nb;
               queue[tail++] = next;
             }
           }
           if (cz < 15) {
             final next = cur + 16;
-            if (visited[next] == 0 && !opaque[blocks[terrainCellIndex(cx, yBase + cy, cz + 1)]]) {
-              visited[next] = 1;
+            final nw = next >> 5;
+            final nb = 1 << (next & 31);
+            if ((visited[nw] & nb) == 0 && !opaque[blocks[terrainCellIndex(cx, yBase + cy, cz + 1)]]) {
+              visited[nw] |= nb;
               queue[tail++] = next;
             }
           }
           if (cy > 0) {
             final next = cur - 256;
-            if (visited[next] == 0 && !opaque[blocks[terrainCellIndex(cx, yBase + cy - 1, cz)]]) {
-              visited[next] = 1;
+            final nw = next >> 5;
+            final nb = 1 << (next & 31);
+            if ((visited[nw] & nb) == 0 && !opaque[blocks[terrainCellIndex(cx, yBase + cy - 1, cz)]]) {
+              visited[nw] |= nb;
               queue[tail++] = next;
             }
           }
           if (cy < 15) {
             final next = cur + 256;
-            if (visited[next] == 0 && !opaque[blocks[terrainCellIndex(cx, yBase + cy + 1, cz)]]) {
-              visited[next] = 1;
+            final nw = next >> 5;
+            final nb = 1 << (next & 31);
+            if ((visited[nw] & nb) == 0 && !opaque[blocks[terrainCellIndex(cx, yBase + cy + 1, cz)]]) {
+              visited[nw] |= nb;
               queue[tail++] = next;
             }
           }
         }
 
+        if (touches == 0x3F) {
+          visMask = SectionVisibilityMask.all.raw;
+          break;
+        }
         if (touches != 0) {
           for (var a = 0; a < 6; a++) {
             if ((touches & (1 << a)) == 0) continue;
@@ -145,6 +166,7 @@ final class TerrainVisibilityBuilder {
               visMask |= 1 << pairBit[a * 6 + b];
             }
           }
+          if (visMask == SectionVisibilityMask.all.raw) break;
         }
       }
       result[sy] = visMask;

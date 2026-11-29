@@ -1,3 +1,5 @@
+import 'dart:collection';
+
 import 'package:vector_math/vector_math.dart';
 
 import '../core/ivec3.dart';
@@ -65,8 +67,8 @@ class Pathfinder {
   static int _h(int x, int y, int z, IVec3 to) => (x - to.x).abs() + (y - to.y).abs() + (z - to.z).abs();
 }
 
-class _Search {
-  final Map<int, int> _index = {};
+final class _Search {
+  final HashMap<int, int> _index = HashMap();
   final List<int> _keys = [];
   final List<double> _g = [];
   final List<int> _parent = [];
@@ -74,7 +76,7 @@ class _Search {
   final _Heap _open = _Heap();
   bool _running = false;
 
-  late int _fx, _fy, _fz;
+  int _fx = 0, _fy = 0, _fz = 0;
 
   int _key(int x, int y, int z) =>
       ((x - _fx + Pathfinder._half) << (2 * Pathfinder._bits)) |
@@ -195,7 +197,7 @@ class _Search {
   }
 }
 
-class _Heap {
+final class _Heap {
   final List<double> _f = [];
   final List<double> _g = [];
   final List<int> _nodes = [];

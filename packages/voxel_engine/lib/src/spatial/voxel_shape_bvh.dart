@@ -63,6 +63,18 @@ final class VoxelShapeBvh {
     final right = Int32List(nodeCount);
     var nextNode = 0;
 
+    // Reusable 8-bin SAH scratch (allocated once per BVH build for large scenes).
+    const sahBins = 8;
+    final binCounts = n > 16 ? Int32List(sahBins) : null;
+    final binBounds = n > 16 ? Float64List(sahBins * 6) : null;
+    final leftArea = n > 16 ? Float64List(sahBins - 1) : null;
+    final leftCounts = n > 16 ? Int32List(sahBins - 1) : null;
+
+    double halfArea(double x0, double y0, double z0, double x1, double y1, double z1) {
+      final ex = x1 - x0, ey = y1 - y0, ez = z1 - z0;
+      return ex * ey + ey * ez + ez * ex;
+    }
+
     int buildRange(int start, int end) {
       final node = nextNode++;
       final bBase = node * 6;
@@ -99,13 +111,130 @@ final class VoxelShapeBvh {
       bounds[bBase + 4] = maxY;
       bounds[bBase + 5] = maxZ;
 
+      final count = end - start;
+      var mid = (start + end) >> 1;
+      if (count > 16 && binCounts != null && binBounds != null && leftArea != null && leftCounts != null) {
+        // 8-bin Surface Area Heuristic (SAH) across all 3 axes.
+        var bestCost = double.infinity;
+        var bestAxis = -1;
+        var bestSplitBin = -1;
+        var bestCMin = 0.0;
+        var bestScale = 0.0;
+
+        for (var axis = 0; axis < 3; axis++) {
+          var cMin = double.infinity;
+          var cMax = double.negativeInfinity;
+          for (var i = start; i < end; i++) {
+            final ib = order[i] * 6 + axis;
+            final c = itemBounds[ib] + itemBounds[ib + 3]; // 2 * centroid
+            if (c < cMin) cMin = c;
+            if (c > cMax) cMax = c;
+          }
+          final span = cMax - cMin;
+          if (span < 1e-9) continue;
+
+          binCounts.fillRange(0, sahBins, 0);
+          final scale = sahBins / span;
+          for (var i = start; i < end; i++) {
+            final ib = order[i] * 6;
+            final c = itemBounds[ib + axis] + itemBounds[ib + axis + 3];
+            var b = ((c - cMin) * scale).toInt();
+            if (b >= sahBins) b = sahBins - 1;
+            final bb = b * 6;
+            if (binCounts[b] == 0) {
+              binBounds[bb] = itemBounds[ib];
+              binBounds[bb + 1] = itemBounds[ib + 1];
+              binBounds[bb + 2] = itemBounds[ib + 2];
+              binBounds[bb + 3] = itemBounds[ib + 3];
+              binBounds[bb + 4] = itemBounds[ib + 4];
+              binBounds[bb + 5] = itemBounds[ib + 5];
+            } else {
+              if (itemBounds[ib] < binBounds[bb]) binBounds[bb] = itemBounds[ib];
+              if (itemBounds[ib + 1] < binBounds[bb + 1]) binBounds[bb + 1] = itemBounds[ib + 1];
+              if (itemBounds[ib + 2] < binBounds[bb + 2]) binBounds[bb + 2] = itemBounds[ib + 2];
+              if (itemBounds[ib + 3] > binBounds[bb + 3]) binBounds[bb + 3] = itemBounds[ib + 3];
+              if (itemBounds[ib + 4] > binBounds[bb + 4]) binBounds[bb + 4] = itemBounds[ib + 4];
+              if (itemBounds[ib + 5] > binBounds[bb + 5]) binBounds[bb + 5] = itemBounds[ib + 5];
+            }
+            binCounts[b]++;
+          }
+
+          var lx0 = double.infinity, ly0 = double.infinity, lz0 = double.infinity;
+          var lx1 = double.negativeInfinity, ly1 = double.negativeInfinity, lz1 = double.negativeInfinity;
+          var lCount = 0;
+          for (var b = 0; b < sahBins - 1; b++) {
+            if (binCounts[b] > 0) {
+              final bb = b * 6;
+              if (binBounds[bb] < lx0) lx0 = binBounds[bb];
+              if (binBounds[bb + 1] < ly0) ly0 = binBounds[bb + 1];
+              if (binBounds[bb + 2] < lz0) lz0 = binBounds[bb + 2];
+              if (binBounds[bb + 3] > lx1) lx1 = binBounds[bb + 3];
+              if (binBounds[bb + 4] > ly1) ly1 = binBounds[bb + 4];
+              if (binBounds[bb + 5] > lz1) lz1 = binBounds[bb + 5];
+              lCount += binCounts[b];
+            }
+            leftCounts[b] = lCount;
+            leftArea[b] = lCount == 0 ? 0.0 : halfArea(lx0, ly0, lz0, lx1, ly1, lz1);
+          }
+
+          var rx0 = double.infinity, ry0 = double.infinity, rz0 = double.infinity;
+          var rx1 = double.negativeInfinity, ry1 = double.negativeInfinity, rz1 = double.negativeInfinity;
+          var rCount = 0;
+          for (var b = sahBins - 1; b > 0; b--) {
+            if (binCounts[b] > 0) {
+              final bb = b * 6;
+              if (binBounds[bb] < rx0) rx0 = binBounds[bb];
+              if (binBounds[bb + 1] < ry0) ry0 = binBounds[bb + 1];
+              if (binBounds[bb + 2] < rz0) rz0 = binBounds[bb + 2];
+              if (binBounds[bb + 3] > rx1) rx1 = binBounds[bb + 3];
+              if (binBounds[bb + 4] > ry1) ry1 = binBounds[bb + 4];
+              if (binBounds[bb + 5] > rz1) rz1 = binBounds[bb + 5];
+              rCount += binCounts[b];
+            }
+            final lc = leftCounts[b - 1];
+            if (lc == 0 || rCount == 0) continue;
+            final cost = lc * leftArea[b - 1] + rCount * halfArea(rx0, ry0, rz0, rx1, ry1, rz1);
+            if (cost < bestCost) {
+              bestCost = cost;
+              bestAxis = axis;
+              bestSplitBin = b;
+              bestCMin = cMin;
+              bestScale = scale;
+            }
+          }
+        }
+
+        if (bestAxis >= 0) {
+          var i = start;
+          var j = end - 1;
+          while (i <= j) {
+            final ib = order[i] * 6 + bestAxis;
+            var b = ((itemBounds[ib] + itemBounds[ib + 3] - bestCMin) * bestScale).toInt();
+            if (b >= sahBins) b = sahBins - 1;
+            if (b < bestSplitBin) {
+              i++;
+            } else {
+              final tmp = order[i];
+              order[i] = order[j];
+              order[j] = tmp;
+              j--;
+            }
+          }
+          if (i > start && i < end) {
+            mid = i;
+            left[node] = buildRange(start, mid);
+            right[node] = buildRange(mid, end);
+            return node;
+          }
+        }
+      }
+
       final dx = maxX - minX, dy = maxY - minY, dz = maxZ - minZ;
       final axis = dx >= dy && dx >= dz
           ? 0
           : dy >= dz
           ? 1
           : 2;
-      final mid = (start + end) >> 1;
       _nthElement(order, itemBounds, axis, start, end, mid);
       left[node] = buildRange(start, mid);
       right[node] = buildRange(mid, end);

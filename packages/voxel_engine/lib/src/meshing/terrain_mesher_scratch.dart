@@ -122,7 +122,7 @@ final class TerrainMesherScratch {
       queue: Int32List(terrainPadVolume * 2),
       faces: [for (var f = 0; f < 6; f++) Int32List(ChunkSize.volume)],
       sliceActive: Uint8List(6 * ChunkSize.sizeY),
-      visVisited: Uint8List(4096),
+      visVisited: Uint32List(128),
       visQueue: Int16List(4096),
     );
   }
@@ -133,6 +133,6 @@ final class TerrainMesherScratch {
   final Int32List queue;
   final List<Int32List> faces;
   final Uint8List sliceActive;
-  final Uint8List visVisited;
+  final Uint32List visVisited;
   final Int16List visQueue;
 }
