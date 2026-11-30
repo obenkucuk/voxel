@@ -1,6 +1,7 @@
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:voxel_engine/src/core/voxel_chunk_snapshot.dart';
 import 'package:voxel_engine/src/meshing/voxel_mesher.dart';
 import 'package:voxel_engine/src/core/voxel_model.dart';
 import 'package:test/test.dart';
@@ -106,4 +107,82 @@ void main() {
     same(tiny, input);
     expect(tiny.measurementStats['mesherCachedRegions'], 0);
   });
+
+  test('incremental rounded mesher skips unchanged VoxelChunkReader snapshots in O(1)', () {
+    final chunk0 = VoxelChunk()..set(VoxelLocalIndex.fromCoords(2, 3, 4).raw, red);
+    final chunk1 = VoxelChunk()
+      ..set(VoxelLocalIndex.fromCoords(1, 2, 3).raw, blue)
+      ..set(VoxelLocalIndex.fromCoords(5, 6, 7).raw, red);
+
+    final snap0 = _CountingChunkReader(VoxelChunkSnapshot.decode(chunk0.snapshotBytes()));
+    final snap1 = _CountingChunkReader(VoxelChunkSnapshot.decode(chunk1.snapshotBytes()));
+
+    VoxelMeshJob snapshotJob(VoxelChunkReader c0, VoxelChunkReader c1) => VoxelMeshJob(
+      region: (x: 0, y: 0, z: 0),
+      chunks: {(x: 0, y: 0, z: 0): c0, (x: 1, y: 0, z: 0): c1},
+      width: 32,
+      height: 16,
+      depth: 16,
+      step: 1,
+      rounded: true,
+    );
+
+    final mesher = VoxelMesher();
+    // Warm up recent tracking and populate the region cache.
+    same(mesher, snapshotJob(snap0, snap1));
+    same(mesher, snapshotJob(snap0, snap1));
+    expect(mesher.measurementStats['mesherCachedRegions'], 1);
+
+    // Mutate only chunk 0 via a newly decoded snapshot; neighbor chunk 1 stays identical.
+    final updatedChunk0 = VoxelChunk()
+      ..set(VoxelLocalIndex.fromCoords(2, 3, 4).raw, red)
+      ..set(VoxelLocalIndex.fromCoords(8, 3, 4).raw, blue);
+    final updatedSnap0 = _CountingChunkReader(VoxelChunkSnapshot.decode(updatedChunk0.snapshotBytes()));
+
+    snap0.gets = 0;
+    snap1.gets = 0;
+    final job1 = snapshotJob(updatedSnap0, snap1);
+    final actual1 = mesher.mesh(job1);
+    expect(mesher.measurementStats['mesherIncrementalUpdates'], 1);
+    expect(snap1.gets, 0);
+    expect(updatedSnap0.gets, greaterThan(0));
+    final expected1 = meshVoxelRegion(job1);
+    expect(actual1.length, expected1.length);
+    for (var i = 0; i < expected1.length; i++) {
+      expect(actual1[i].records, expected1[i].records);
+    }
+
+    // Re-meshing with the exact same snapshots touches neither chunk.
+    updatedSnap0.gets = 0;
+    snap1.gets = 0;
+    final actual2 = mesher.mesh(job1);
+    expect(mesher.measurementStats['mesherIncrementalUpdates'], 2);
+    expect(updatedSnap0.gets, 0);
+    expect(snap1.gets, 0);
+    expect(actual2.length, expected1.length);
+    for (var i = 0; i < expected1.length; i++) {
+      expect(actual2[i].records, expected1[i].records);
+    }
+  });
+}
+
+final class _CountingChunkReader implements VoxelChunkReader {
+  _CountingChunkReader(this._inner);
+  final VoxelChunkSnapshot _inner;
+  int gets = 0;
+
+  @override
+  int get(int index) {
+    gets++;
+    return _inner.get(index);
+  }
+
+  @override
+  bool get isFullySolid => _inner.isFullySolid;
+
+  @override
+  VoxelChunkOccupancy? get occupancy => _inner.occupancy;
+
+  @override
+  void forEachOccupied(void Function(int index, int color) visit) => _inner.forEachOccupied(visit);
 }

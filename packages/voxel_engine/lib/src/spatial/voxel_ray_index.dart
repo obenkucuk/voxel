@@ -17,6 +17,7 @@ final class VoxelRayIndex {
   int _revision = -1;
   int _width = -1, _height = -1, _depth = -1;
   int _buildCount = 0;
+  VoxelRayCursor? _reusableCursor;
 
   /// Number of chunks with cached hierarchical occupancy masks.
   int get cachedChunkCount => _chunks.length;
@@ -28,8 +29,7 @@ final class VoxelRayIndex {
   /// Cumulative number of chunk occupancy masks built by this index.
   int get buildCount => _buildCount;
 
-  /// Mutable cursor belongs to one ray; cached masks are immutable snapshots.
-  VoxelRayCursor query() {
+  void _syncRevision() {
     if (_revision != model.revision) {
       _depthPages.clear();
       if (_width != model.width || _height != model.height || _depth != model.depth) {
@@ -45,7 +45,21 @@ final class VoxelRayIndex {
       }
       _revision = model.revision;
     }
+  }
+
+  /// Mutable cursor belongs to one ray; cached masks are immutable snapshots.
+  VoxelRayCursor query() {
+    _syncRevision();
     return VoxelRayCursor._(this);
+  }
+
+  /// Returns a reusable cursor for sequential single-ray queries without allocating.
+  VoxelRayCursor reusableQuery() {
+    _syncRevision();
+    final cursor = _reusableCursor;
+    if (cursor == null) return _reusableCursor = VoxelRayCursor._(this);
+    cursor._reset();
+    return cursor;
   }
 
   _ChunkMask? _mask(int cx, int cy, int cz) {
@@ -152,6 +166,13 @@ final class VoxelRayCursor {
   final VoxelRayIndex _index;
   int _chunkX = -1, _chunkY = -1, _chunkZ = -1;
   _ChunkMask? _mask;
+
+  void _reset() {
+    _chunkX = -1;
+    _chunkY = -1;
+    _chunkZ = -1;
+    _mask = null;
+  }
 
   @pragma('vm:prefer-inline')
   @pragma('dart2js:tryInline')

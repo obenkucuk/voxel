@@ -1,9 +1,12 @@
+import 'dart:isolate';
 import 'dart:typed_data';
 
+import 'package:voxel_engine/src/core/voxel_mask_grid.dart';
 import 'package:voxel_engine/src/meshing/voxel_mesher.dart';
 import 'package:voxel_engine/src/core/voxel_model.dart';
-import 'package:voxel_engine/src/worker/voxel_worker_pool.dart';
+import 'package:voxel_engine/src/worker/voxel_worker_buffers_native.dart' as native;
 import 'package:voxel_engine/src/worker/voxel_worker_buffers_web.dart' as web;
+import 'package:voxel_engine/src/worker/voxel_worker_pool.dart';
 import 'package:test/test.dart';
 
 VoxelMeshJob job(VoxelModel model) => VoxelMeshJob(
@@ -301,5 +304,240 @@ void main() {
     final result = await queued;
     expect(result.modelRevision, expectedRevision);
     expect(result.chunkCount, expectedChunks);
+  });
+
+  test('native packModel/unpackModel transfers binary TransferableTypedData with order and durability', () {
+    final model = VoxelModel(width: 40, height: 16, depth: 16)
+      ..setBlock(33, 1, 1, 0xFF000001, durability: 7)
+      ..setBlock(3, 1, 1, 0xFF000002)
+      ..setBlock(1, 1, 1, 0xFF000003);
+    // Erase after non-removal so revision != lastNonRemovalRevision.
+    model.setBlock(3, 1, 1, 0);
+
+    final packed = native.packModel(model);
+    expect(packed, isA<TransferableTypedData>());
+    final copy = native.unpackModel(packed);
+    expect(copy.width, model.width);
+    expect(copy.height, model.height);
+    expect(copy.depth, model.depth);
+    expect(copy.chunkKeys.toList(), model.chunkKeys.toList());
+    expect(copy.revision, model.revision);
+    expect(copy.lastNonRemovalRevision, model.lastNonRemovalRevision);
+    expect(copy.durabilityRevision, model.durabilityRevision);
+    expect(copy.durabilityOverrides, model.durabilityOverrides);
+    for (final key in model.chunkKeys) {
+      expect(copy.blocksInChunk(key).toList(), model.blocksInChunk(key).toList());
+      expect((copy.chunkReader(key) as VoxelChunk).revision, (model.chunkReader(key) as VoxelChunk).revision);
+    }
+    expect(identical(native.unpackModel(model), model), isTrue);
+  });
+
+  test('scheduleScanVisibility accepts VoxelMaskGrid as model', () async {
+    final pool = VoxelWorkerPool(workerCount: 1);
+    addTearDown(pool.dispose);
+    await pool.start();
+
+    final mask = VoxelMaskGrid(width: 16, height: 16, depth: 16, cells: const [(x: 2, y: 3, z: 4), (x: 5, y: 3, z: 4)]);
+    final result = await pool
+        .scheduleScanVisibility(
+          model: mask,
+          resolution: 8,
+          ox: 0.5,
+          oy: 3.5,
+          oz: -5.0,
+          dx: 0.0,
+          dy: 0.0,
+          dz: 1.0,
+          sx: 1.0,
+          sy: 0.0,
+          sz: 0.0,
+          ux: 0.0,
+          uy: 0.0,
+          uz: 0.0,
+        )
+        .value;
+
+    expect(result.chunkCount, 1);
+    expect(result.uniqueHits, isNotEmpty);
+    final hitCoords = result.uniqueHits.map((idx) {
+      const slice = 16 * 16;
+      final y = idx ~/ slice;
+      final rem = idx - y * slice;
+      final z = rem ~/ 16;
+      final x = rem - z * 16;
+      return (x: x, y: y, z: z);
+    }).toSet();
+    expect(hitCoords, containsAll(const [(x: 2, y: 3, z: 4), (x: 5, y: 3, z: 4)]));
+  });
+
+  test('scanVisibility handles stationary revision and solid/partial chunk edits across scans', () async {
+    final pool = VoxelWorkerPool(workerCount: 1);
+    addTearDown(pool.dispose);
+    await pool.start();
+
+    final model = VoxelModel(width: 32, height: 16, depth: 16);
+    // Chunk (0, 0, 0): fully solid uniform chunk.
+    for (var y = 0; y < 16; y++) {
+      for (var z = 0; z < 16; z++) {
+        for (var x = 0; x < 16; x++) {
+          model.setBlock(x, y, z, 0xFFAA5500);
+        }
+      }
+    }
+    model.compact();
+    expect(model.chunkReader((x: 0, y: 0, z: 0))!.isFullySolid, isTrue);
+    // Chunk (1, 0, 0): partial chunk behind z=0..3.
+    model.setBlock(20, 4, 2, 0xFF00AAFF);
+
+    Future<VisibilityScanResult> scan() => pool.scanVisibility(
+      model: model,
+      resolution: 16,
+      ox: 0.5,
+      oy: 0.5,
+      oz: -5.0,
+      dx: 0.0,
+      dy: 0.0,
+      dz: 1.0,
+      sx: 2.0,
+      sy: 0.0,
+      sz: 0.0,
+      ux: 0.0,
+      uy: 1.0,
+      uz: 0.0,
+    );
+
+    final first = await scan();
+    // Repeat scan with unchanged model revision (stationary fast path).
+    final stationary = await scan();
+    expect(stationary.modelRevision, first.modelRevision);
+    expect(stationary.rayHits, first.rayHits);
+    expect(stationary.uniqueHits, first.uniqueHits);
+
+    // Edit solid chunk (0, 0, 0) into partial and add a block in chunk (1, 0, 0).
+    model.setBlock(0, 0, 0, 0);
+    model.setBlock(24, 6, 1, 0xFFFF00FF);
+    final afterEdit = await scan();
+    expect(afterEdit.modelRevision, model.revision);
+    expect(afterEdit.rayHits, isNot(equals(first.rayHits)));
+
+    // Remove the newly added block in partial chunk (1, 0, 0) and remove solid chunk entirely.
+    for (var y = 0; y < 16; y++) {
+      for (var z = 0; z < 16; z++) {
+        for (var x = 0; x < 16; x++) {
+          model.setBlock(x, y, z, 0);
+        }
+      }
+    }
+    final afterRemove = await scan();
+    expect(afterRemove.chunkCount, 1);
+    expect(afterRemove.uniqueHits.length, lessThan(afterEdit.uniqueHits.length));
+  });
+
+  test('packModel/unpackModel preserves non-monotonic chunk order across 25+ mixed-mode chunks', () {
+    final model = VoxelModel(width: 96, height: 96, depth: 96);
+
+    // 27 out-of-order chunk coordinates across a 4x4x4 chunk grid.
+    final chunkOrder = <ChunkKey>[];
+    for (var step = 0; step < 27; step++) {
+      final idx = (step * 19 + 7) % 64;
+      chunkOrder.add((x: idx & 3, y: (idx >> 2) & 3, z: (idx >> 4) & 3));
+    }
+
+    final paletteColors = <int>[0];
+    final colorToPaletteIndex = <int, int>{};
+    int paletteIndexFor(int color) => colorToPaletteIndex.putIfAbsent(color, () {
+      paletteColors.add(color);
+      return paletteColors.length - 1;
+    });
+
+    final indexedWrites = <({int x, int y, int z, int index})>[];
+
+    for (var i = 0; i < chunkOrder.length; i++) {
+      final key = chunkOrder[i];
+      final ox = key.x * 16;
+      final oy = key.y * 16;
+      final oz = key.z * 16;
+      final kind = i % 3;
+      if (kind == 0) {
+        // Sparse chunk (3 cells).
+        for (var c = 0; c < 3; c++) {
+          final color = 0xFF100000 | ((i + 1) << 8) | c;
+          final x = ox + c * 2;
+          final y = oy + 1;
+          final z = oz + c;
+          model.setBlock(x, y, z, color, durability: c == 0 ? i + 2 : null);
+          indexedWrites.add((x: x, y: y, z: z, index: paletteIndexFor(color)));
+        }
+        expect((model.chunkReader(key) as VoxelChunk).storageMode, VoxelStorageMode.sparse);
+      } else if (kind == 1) {
+        // Palette chunk (64 cells, 4 colors).
+        for (var c = 0; c < 64; c++) {
+          final lx = c & 7;
+          final lz = c >> 3;
+          final color = 0xFF200000 | ((c % 4) + 1) | ((i + 1) << 8);
+          final x = ox + lx;
+          final y = oy;
+          final z = oz + lz;
+          model.setBlock(x, y, z, color, durability: c == 17 ? i + 3 : null);
+          indexedWrites.add((x: x, y: y, z: z, index: paletteIndexFor(color)));
+        }
+        expect((model.chunkReader(key) as VoxelChunk).storageMode, VoxelStorageMode.palette);
+      } else {
+        // Uniform chunk (all 4096 cells).
+        final color = 0xFF300000 | (i + 1);
+        final pIdx = paletteIndexFor(color);
+        for (var ly = 0; ly < 16; ly++) {
+          for (var lz = 0; lz < 16; lz++) {
+            for (var lx = 0; lx < 16; lx++) {
+              final x = ox + lx;
+              final y = oy + ly;
+              final z = oz + lz;
+              model.setBlock(x, y, z, color);
+              indexedWrites.add((x: x, y: y, z: z, index: pIdx));
+            }
+          }
+        }
+        model.compactChunk(key);
+        model.setDurability(ox + 5, oy + 6, oz + 7, i + 4);
+        expect((model.chunkReader(key) as VoxelChunk).storageMode, VoxelStorageMode.uniform);
+      }
+    }
+
+    final modelNoDur = VoxelModel.fromIndexedVoxels(
+      width: 96,
+      height: 96,
+      depth: 96,
+      palette: VoxelPalette(paletteColors),
+      populate: (writer) {
+        for (final w in indexedWrites) {
+          writer.add(w.x, w.y, w.z, w.index);
+        }
+      },
+    );
+
+    expect(model.chunkKeys.toList(), chunkOrder);
+    expect(modelNoDur.chunkKeys.toList(), chunkOrder);
+    for (var i = 0; i < chunkOrder.length; i++) {
+      final expectedMode = switch (i % 3) {
+        0 => VoxelStorageMode.sparse,
+        1 => VoxelStorageMode.palette,
+        _ => VoxelStorageMode.uniform,
+      };
+      expect((modelNoDur.chunkReader(chunkOrder[i]) as VoxelChunk).storageMode, expectedMode);
+    }
+
+    final nativeCopy = native.unpackModel(native.packModel(model));
+    expect(nativeCopy.chunkKeys.toList(), model.chunkKeys.toList());
+    expect(nativeCopy.blocks.toList(), model.blocks.toList());
+    expect(nativeCopy.durabilityOverrides, model.durabilityOverrides);
+    expect(nativeCopy.revision, model.revision);
+    expect(nativeCopy.lastNonRemovalRevision, model.lastNonRemovalRevision);
+    expect(nativeCopy.durabilityRevision, model.durabilityRevision);
+
+    final webCopy = web.unpackModel(web.packModel(modelNoDur));
+    expect(webCopy.chunkKeys.toList(), modelNoDur.chunkKeys.toList());
+    expect(webCopy.blocks.toList(), model.blocks.toList());
+    expect(webCopy.revision, modelNoDur.revision);
+    expect(webCopy.durabilityRevision, modelNoDur.durabilityRevision);
   });
 }

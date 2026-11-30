@@ -1,5 +1,8 @@
 import 'dart:math' as math;
 
+import 'package:vector_math/vector_math.dart' as vm;
+import 'package:voxel_engine/src/shape/rounded_box_surface.dart';
+import 'package:voxel_engine/src/shape/rounded_box_template.dart';
 import 'package:voxel_engine/src/shape/voxel_block_shape.dart';
 import 'package:voxel_engine/src/core/voxel_model.dart';
 import 'package:voxel_engine/src/spatial/voxel_ray_index.dart';
@@ -200,5 +203,168 @@ void main() {
     expect(raycastVoxelShape(model, rounded, -1, .5, .5, 1, 0, 0, maxDistance: 33.99), isNull);
     expect(raycastVoxelShape(model, rounded, -1, .5, .5, 1, 0, 0, maxDistance: 34.01)?.cell, (x: 33, y: 0, z: 0));
     expect(raycastVoxelShape(model, rounded, 40, .5, .5, -1, 0, 0)?.cell, (x: 33, y: 0, z: 0));
+  });
+
+  test('roundedBoxSurface.intersectRay matches brute-force facet clipping across 2400 rays', () {
+    final facets = <({double nx, double ny, double nz, double anchorDot, double radiusDot, int axis, int sign})>[];
+    final vertices = roundedBoxTemplate.vertices;
+    final indices = roundedBoxTemplate.indices;
+    vm.Vector3 read(int index) => vm.Vector3(vertices[index], vertices[index + 1], vertices[index + 2]);
+    for (var i = 0; i < indices.length; i += 3) {
+      final aIndex = indices[i] * 6;
+      final bIndex = indices[i + 1] * 6;
+      final cIndex = indices[i + 2] * 6;
+      final anchor = read(aIndex), outward = read(aIndex + 3);
+      final a = (anchor + outward) * .25;
+      final b = (read(bIndex) + read(bIndex + 3)) * .25;
+      final c = (read(cIndex) + read(cIndex + 3)) * .25;
+      final normal = (b - a).cross(c - a)..normalize();
+      if (normal.dot(outward) < 0) normal.negate();
+      final anchorDot = normal.dot(anchor);
+      final radiusDot = normal.dot(outward);
+      final duplicate = facets.any(
+        (f) =>
+            (vm.Vector3(f.nx, f.ny, f.nz) - normal).length2 < 1e-12 &&
+            (f.anchorDot - anchorDot).abs() < 1e-6 &&
+            (f.radiusDot - radiusDot).abs() < 1e-6,
+      );
+      if (!duplicate) {
+        var majorAxis = 0;
+        if (normal.y.abs() > normal.x.abs()) majorAxis = 1;
+        if (normal.z.abs() > (majorAxis == 0 ? normal.x.abs() : normal.y.abs())) majorAxis = 2;
+        final majorVal = majorAxis == 0 ? normal.x : (majorAxis == 1 ? normal.y : normal.z);
+        facets.add((
+          nx: normal.x,
+          ny: normal.y,
+          nz: normal.z,
+          anchorDot: anchorDot,
+          radiusDot: radiusDot,
+          axis: majorAxis,
+          sign: majorVal < 0 ? -1 : 1,
+        ));
+      }
+    }
+
+    ({int axis, int sign, double distance})? bruteIntersect(
+      double x,
+      double y,
+      double z,
+      double dx,
+      double dy,
+      double dz,
+      double radius,
+      double start,
+      double end,
+    ) {
+      var enter = start, exit = end;
+      var normalAxis = 1, normalSign = 1;
+      final ox = x - .5, oy = y - .5, oz = z - .5;
+      final core = .5 - radius - 1e-7 - start.abs() * 1e-11;
+      final px = ox + dx * start, py = oy + dy * start, pz = oz + dz * start;
+      final flatX = px.abs() + ox.abs() * 1e-14 < core;
+      final flatY = py.abs() + oy.abs() * 1e-14 < core;
+      final flatZ = pz.abs() + oz.abs() * 1e-14 < core;
+      if (start <= end &&
+          (flatX && flatY || (flatX || flatY) && flatZ) &&
+          px.abs() <= .5 &&
+          py.abs() <= .5 &&
+          pz.abs() <= .5) {
+        final axis = !flatX
+            ? 0
+            : !flatY
+            ? 1
+            : 2;
+        final dir = axis == 0
+            ? dx
+            : axis == 1
+            ? dy
+            : dz;
+        final origin = axis == 0
+            ? ox
+            : axis == 1
+            ? oy
+            : oz;
+        if (dir.abs() >= 1e-12) {
+          final sign = dir > 0 ? -1 : 1;
+          final extent = (.5 - radius) + radius;
+          final entry = (extent - sign * origin) / (sign * dir);
+          final exitVal = (extent + sign * origin) / (-sign * dir);
+          if (exitVal >= start) {
+            if (entry == start) return (axis: axis, sign: sign, distance: start);
+            if (entry < start) return (axis: 1, sign: 1, distance: start);
+          }
+        }
+      }
+      final halfCore = .5 - radius;
+      for (final f in facets) {
+        final denominator = f.nx * dx + f.ny * dy + f.nz * dz;
+        final offset = f.anchorDot * halfCore + f.radiusDot * radius;
+        final remaining = offset - f.nx * ox - f.ny * oy - f.nz * oz;
+        if (denominator.abs() < 1e-12) {
+          if (remaining < 0) return null;
+          continue;
+        }
+        final crossing = remaining / denominator;
+        if (denominator < 0) {
+          if (crossing >= enter) {
+            enter = crossing;
+            normalAxis = f.axis;
+            normalSign = f.sign;
+          }
+        } else {
+          exit = math.min(exit, crossing);
+        }
+        if (enter > exit) return null;
+      }
+      return (axis: normalAxis, sign: normalSign, distance: enter);
+    }
+
+    final random = math.Random(20261130);
+    var hits = 0, misses = 0;
+    const radii = [0.025, 0.25, 0.45];
+    for (var i = 0; i < 2400; i++) {
+      final radius = radii[i % radii.length];
+      late final double ox, oy, oz, dx, dy, dz, start, end;
+      if (i % 4 == 0) {
+        // Grazing corners and bevel edges.
+        final sx = (i & 1) == 0 ? 0.05 : 0.95;
+        final sy = (i & 2) == 0 ? 0.05 : 0.95;
+        final sz = (i & 4) == 0 ? 0.05 : 0.95;
+        final tx = sx + (random.nextDouble() - .5) * 0.12;
+        final ty = sy + (random.nextDouble() - .5) * 0.12;
+        final tz = sz + (random.nextDouble() - .5) * 0.12;
+        ox = tx + (random.nextDouble() - .5) * 3.0;
+        oy = ty + (random.nextDouble() - .5) * 3.0;
+        oz = tz + (random.nextDouble() - .5) * 3.0;
+        dx = tx - ox;
+        dy = ty - oy;
+        dz = tz - oz;
+        start = 0.0;
+        end = i % 8 == 0 ? double.infinity : 1.0 + random.nextDouble() * 2.0;
+      } else {
+        ox = random.nextDouble() * 3.0 - 1.0;
+        oy = random.nextDouble() * 3.0 - 1.0;
+        oz = random.nextDouble() * 3.0 - 1.0;
+        dx = (i % 12 == 1 ? 0.0 : random.nextDouble() * 2.0 - 1.0);
+        dy = (i % 12 == 2 ? 0.0 : random.nextDouble() * 2.0 - 1.0);
+        dz = (i % 12 == 3 ? 0.0 : random.nextDouble() * 2.0 - 1.0);
+        start = i % 5 == 0 ? random.nextDouble() * 0.5 : 0.0;
+        end = i % 3 == 0 ? double.infinity : start + random.nextDouble() * 3.5;
+      }
+      final expected = bruteIntersect(ox, oy, oz, dx, dy, dz, radius, start, end);
+      final actual = roundedBoxSurface.intersectRay(ox, oy, oz, dx, dy, dz, radius, start, end);
+      if (expected == null) {
+        misses++;
+        expect(actual, isNull, reason: 'ray=$i');
+      } else {
+        hits++;
+        expect(actual, isNotNull, reason: 'ray=$i');
+        expect(actual!.axis, expected.axis, reason: 'ray=$i');
+        expect(actual.sign, expected.sign, reason: 'ray=$i');
+        expect(actual.distance, closeTo(expected.distance, 1e-12), reason: 'ray=$i');
+      }
+    }
+    expect(hits, greaterThan(0));
+    expect(misses, greaterThan(0));
   });
 }

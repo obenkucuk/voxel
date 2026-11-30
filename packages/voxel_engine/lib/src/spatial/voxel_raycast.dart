@@ -44,12 +44,18 @@ VoxelHit? raycastVoxels(
   final maxX = model.maxX, maxY = model.maxY, maxZ = model.maxZ;
   if (minX >= maxX || minY >= maxY || minZ >= maxZ) return null;
   var enter = 0.0, exit = maxDistance, enterAxis = -1;
+  final stepX = dx.abs() >= 1e-12;
+  final stepY = dy.abs() >= 1e-12;
+  final stepZ = dz.abs() >= 1e-12;
+  final invDx = stepX ? 1.0 / dx : 0.0;
+  final invDy = stepY ? 1.0 / dy : 0.0;
+  final invDz = stepZ ? 1.0 / dz : 0.0;
 
   // X slab
-  if (dx.abs() < 1e-12) {
+  if (!stepX) {
     if (ox < minX || ox >= maxX) return null;
   } else {
-    final a = (minX - ox) / dx, b = (maxX - ox) / dx;
+    final a = (minX - ox) * invDx, b = (maxX - ox) * invDx;
     final near = a < b ? a : b, far = a < b ? b : a;
     if (near > enter) {
       enter = near;
@@ -60,10 +66,10 @@ VoxelHit? raycastVoxels(
   }
 
   // Y slab
-  if (dy.abs() < 1e-12) {
+  if (!stepY) {
     if (oy < minY || oy >= maxY) return null;
   } else {
-    final a = (minY - oy) / dy, b = (maxY - oy) / dy;
+    final a = (minY - oy) * invDy, b = (maxY - oy) * invDy;
     final near = a < b ? a : b, far = a < b ? b : a;
     if (near > enter) {
       enter = near;
@@ -74,10 +80,10 @@ VoxelHit? raycastVoxels(
   }
 
   // Z slab
-  if (dz.abs() < 1e-12) {
+  if (!stepZ) {
     if (oz < minZ || oz >= maxZ) return null;
   } else {
-    final a = (minZ - oz) / dz, b = (maxZ - oz) / dz;
+    final a = (minZ - oz) * invDz, b = (maxZ - oz) * invDz;
     final near = a < b ? a : b, far = a < b ? b : a;
     if (near > enter) {
       enter = near;
@@ -88,13 +94,6 @@ VoxelHit? raycastVoxels(
   }
 
   if (!exit.isFinite || exit < 0) return null;
-
-  final stepX = dx.abs() >= 1e-12;
-  final stepY = dy.abs() >= 1e-12;
-  final stepZ = dz.abs() >= 1e-12;
-  final invDx = stepX ? 1.0 / dx : 0.0;
-  final invDy = stepY ? 1.0 / dy : 0.0;
-  final invDz = stepZ ? 1.0 / dz : 0.0;
 
   final px = ordered ? ox + dx * enter : 0.0;
   final py = ordered ? oy + dy * enter : 0.0;
@@ -116,6 +115,8 @@ VoxelHit? raycastVoxels(
   var normalAxis = enterAxis;
   var cachedCx = 0x7fffffff, cachedCy = 0x7fffffff, cachedCz = 0x7fffffff;
   VoxelChunkReader? cachedChunk, cachedOverlay;
+  VoxelChunkOccupancy? cachedChunkOcc, cachedOverlayOcc;
+  var cachedChunkSolid = false, cachedOverlaySolid = false;
 
   while (t <= traversalExit) {
     if (x < minX || x >= maxX || y < minY || y >= maxY || z < minZ || z >= maxZ) {
@@ -127,12 +128,26 @@ VoxelHit? raycastVoxels(
       cachedCy = cy;
       cachedCz = cz;
       cachedChunk = model.chunkAt(cx, cy, cz);
+      cachedChunkOcc = cachedChunk?.occupancy;
+      cachedChunkSolid = cachedChunk != null && cachedChunkOcc == null && cachedChunk.isFullySolid;
       cachedOverlay = overlay?.chunkAt(cx, cy, cz);
+      cachedOverlayOcc = cachedOverlay?.occupancy;
+      cachedOverlaySolid = cachedOverlay != null && cachedOverlayOcc == null && cachedOverlay.isFullySolid;
     }
     final chunk = cachedChunk;
     final overlayChunk = cachedOverlay;
-    final local = chunk != null || overlayChunk != null ? VoxelModel.localIndex(x, y, z) : 0;
-    if ((chunk?.get(local) ?? 0) != 0 || (overlayChunk?.get(local) ?? 0) != 0) {
+    var hit = cachedChunkSolid || cachedOverlaySolid;
+    if (!hit && (chunk != null || overlayChunk != null)) {
+      final local = VoxelModel.localIndex(x, y, z);
+      hit =
+          (cachedChunkOcc != null
+              ? (cachedChunkOcc.cells[local >> 5] & (1 << (local & 31))) != 0
+              : (chunk?.get(local) ?? 0) != 0) ||
+          (cachedOverlayOcc != null
+              ? (cachedOverlayOcc.cells[local >> 5] & (1 << (local & 31))) != 0
+              : (overlayChunk?.get(local) ?? 0) != 0);
+    }
+    if (hit) {
       final nx = normalAxis == 0 ? (dx > 0 ? -1 : 1) : 0;
       final ny = normalAxis == 1 ? (dy > 0 ? -1 : 1) : (normalAxis < 0 ? 1 : 0);
       final nz = normalAxis == 2 ? (dz > 0 ? -1 : 1) : 0;

@@ -137,8 +137,9 @@ final class TerrainShapeEmitter {
   final Uint8List _sky;
   final Uint8List _glow;
 
-  /// 256-entry opacity lookup table indexed by block ID.
-  final List<bool> opaque256;
+  /// 256-entry unboxed opacity lookup table (`1` = opaque, `0` = transparent)
+  /// indexed by block ID.
+  final Uint8List opaque256;
 
   /// Block shape code table indexed by block ID.
   final Uint8List shape;
@@ -166,7 +167,7 @@ final class TerrainShapeEmitter {
   bool _opaqueAt(int x, int y, int z) {
     if (y < 0) return true;
     if (y >= _sizeY || terrainOutside(x, z)) return false;
-    return opaque256[_blocks[terrainCellIndex(x, y, z)]];
+    return opaque256[_blocks[terrainCellIndex(x, y, z)]] != 0;
   }
 
   @pragma('vm:prefer-inline')
@@ -510,7 +511,7 @@ final class TerrainShapeEmitter {
         if (ay < 0) continue;
         final nb = _at(ax, ay, az);
         if (nb != _air) {
-          if (opaque256[nb]) continue;
+          if (opaque256[nb] != 0) continue;
           if (cullSame && nb == id) continue;
         }
       }
@@ -793,7 +794,7 @@ final class TerrainShapeEmitter {
 
     bool joins(int dx, int dz) {
       final n = _at(x + dx, y, z + dz);
-      return n != _air && (opaque256[n] || shape[n] == terrainShapeFence);
+      return n != _air && (opaque256[n] != 0 || shape[n] == terrainShapeFence);
     }
 
     void rails(int lx, int lz, int hx, int hz) {

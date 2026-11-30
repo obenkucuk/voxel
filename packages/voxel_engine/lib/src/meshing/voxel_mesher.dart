@@ -119,10 +119,10 @@ final class _RegionMeshCache {
       depth = job.depth,
       rounded = job.rounded,
       step = job.step,
-      colors = Map.of(job.renderColors),
+      colors = job.renderColors.isEmpty ? const {} : Map.of(job.renderColors),
       roundedSlices = List<Float32List>.filled(voxelRegionSize, _emptySlice),
       dirtyRoundedSlices = Uint8List(voxelRegionSize),
-      _cachedChunks = List<VoxelChunk?>.filled(8, null),
+      _cachedChunks = List<VoxelChunkReader?>.filled(8, null),
       _cachedRevs = Int32List(8)..fillRange(0, 8, _revUninitialized);
 
   static final Float32List _emptySlice = Float32List(0);
@@ -137,7 +137,7 @@ final class _RegionMeshCache {
   final source = Uint32List(voxelRegionSize * voxelRegionSize * voxelRegionSize);
   final List<Float32List> roundedSlices;
   final Uint8List dirtyRoundedSlices;
-  final List<VoxelChunk?> _cachedChunks;
+  final List<VoxelChunkReader?> _cachedChunks;
   final Int32List _cachedRevs;
   bool valid = false, lastIncremental = false;
   int rebuiltSlices = 0;
@@ -148,7 +148,7 @@ final class _RegionMeshCache {
       height == job.height &&
       depth == job.depth &&
       rounded == job.rounded &&
-      const MapEquality<int, int>().equals(colors, job.renderColors);
+      ((colors.isEmpty && job.renderColors.isEmpty) || const MapEquality<int, int>().equals(colors, job.renderColors));
 
   int get bytes {
     var total = source.lengthInBytes + dirtyRoundedSlices.lengthInBytes + voxelRegionSize * 8 + 256;
@@ -167,9 +167,9 @@ final class _RegionMeshCache {
   }
 
   /// Synchronizes [source] with the `2×2×2` core chunks of [job] in place,
-  /// skipping unchanged [VoxelChunk]s in O(1) via identity + revision check,
-  /// and marks dirty Y slices when the total changed cell count stays within
-  /// [VoxelChange.maxTrackedCells].
+  /// skipping unchanged [VoxelChunkReader]s in O(1) via identity (and revision
+  /// for [VoxelChunk]), and marks dirty Y slices when the total changed cell
+  /// count stays within [VoxelChange.maxTrackedCells].
   void syncAndDiff(VoxelMeshJob job) {
     resetIncrementalCounters();
     final wasValid = valid;
@@ -226,9 +226,8 @@ final class _RegionMeshCache {
               if (_cachedChunks[slot] == null && _cachedRevs[slot] == _revEmpty) {
                 continue;
               }
-            } else if (chunk is VoxelChunk &&
-                identical(chunk, _cachedChunks[slot]) &&
-                chunk.revision == _cachedRevs[slot]) {
+            } else if (identical(chunk, _cachedChunks[slot]) &&
+                (chunk is! VoxelChunk || chunk.revision == _cachedRevs[slot])) {
               continue;
             }
           }
@@ -278,13 +277,8 @@ final class _RegionMeshCache {
               }
               if (sliceDirty) dirtyRoundedSlices[y] = 1;
             }
-            if (chunk is VoxelChunk) {
-              _cachedChunks[slot] = chunk;
-              _cachedRevs[slot] = chunk.revision;
-            } else {
-              _cachedChunks[slot] = null;
-              _cachedRevs[slot] = _revUninitialized;
-            }
+            _cachedChunks[slot] = chunk;
+            _cachedRevs[slot] = chunk is VoxelChunk ? chunk.revision : 0;
           }
         }
       }

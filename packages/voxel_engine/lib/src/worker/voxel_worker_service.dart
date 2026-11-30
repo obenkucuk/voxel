@@ -55,7 +55,72 @@ class VoxelWorkerService implements WorkerService {
     VoxelWorkerCommand.visibilityScan: (request) => _visibilityScan(request.args),
   });
 
-  _ScanModelState _applyScanModelDelta(List<Object?> payload, _ScanModelState? current) {
+  _ScanModelState? _applyScanGrid(List<Object?>? payload, _ScanModelState? current) {
+    if (payload == null) return null;
+    final tag = payload[0];
+    if (tag is bool) {
+      return _applyLegacySnapshotDelta(payload, current);
+    }
+    final mode = _integer(tag);
+    if (mode == 0) return current;
+    if (mode == 1) {
+      final width = _integer(payload[1]);
+      final height = _integer(payload[2]);
+      final depth = _integer(payload[3]);
+      final chunks = payload[4] as List<Object?>;
+      final state = _ScanModelState(width: width, height: height, depth: depth);
+      for (final rawRow in chunks) {
+        final row = rawRow as List<Object?>;
+        state.setChunk(_integer(row[0]), _integer(row[1]), _integer(row[2]), _decodeOccupancyChunk(row));
+      }
+      return state;
+    }
+    if (mode == 2) {
+      final fullReset = payload[1] as bool;
+      final width = _integer(payload[2]);
+      final height = _integer(payload[3]);
+      final depth = _integer(payload[4]);
+      final removed = payload[5] as List;
+      final updates = payload[6] as List;
+      final state =
+          (!fullReset &&
+              current != null &&
+              current.width == width &&
+              current.height == height &&
+              current.depth == depth)
+          ? current
+          : _ScanModelState(width: width, height: height, depth: depth);
+      for (final rawKey in removed) {
+        final key = decodeChunkKey(rawKey);
+        state.removeChunk(key.x, key.y, key.z);
+      }
+      for (final rawRow in updates) {
+        final row = rawRow as List<Object?>;
+        final cx = _integer(row[0]);
+        final cy = _integer(row[1]);
+        final cz = _integer(row[2]);
+        if (row[3] == null) {
+          state.setChunk(cx, cy, cz, _ScanSolidChunk.instance);
+        } else {
+          state.setChunk(cx, cy, cz, _decodeOccupancyChunk(row, fullySolid: false));
+        }
+      }
+      return state;
+    }
+    throw StateError('Unknown scan grid mode: $mode');
+  }
+
+  VoxelChunkReader _decodeOccupancyChunk(List<Object?> row, {bool? fullySolid}) {
+    final bytes = unpackBytes(row[3] as Object);
+    final aligned = (bytes.offsetInBytes & 3) == 0 ? bytes : Uint8List.fromList(bytes);
+    final bits = aligned.buffer.asUint32List(aligned.offsetInBytes, aligned.lengthInBytes >> 2);
+    final subMask = Uint32List(2)
+      ..[0] = _integer(row[4])
+      ..[1] = _integer(row[5]);
+    return _ScanMaskChunk(bits, subMask, fullySolid: fullySolid);
+  }
+
+  _ScanModelState _applyLegacySnapshotDelta(List<Object?> payload, _ScanModelState? current) {
     final fullReset = payload[0] as bool;
     final width = _integer(payload[1]);
     final height = _integer(payload[2]);
@@ -84,35 +149,9 @@ class VoxelWorkerService implements WorkerService {
     return state;
   }
 
-  _ScanModelState? _applyScanOverlay(List<Object?>? payload, _ScanModelState? current) {
-    if (payload == null) return null;
-    final tag = payload[0];
-    if (tag is bool) {
-      return _applyScanModelDelta(payload, current);
-    }
-    final mode = _integer(tag);
-    if (mode == 0) return current;
-    final width = _integer(payload[1]);
-    final height = _integer(payload[2]);
-    final depth = _integer(payload[3]);
-    final chunks = payload[4] as List<Object?>;
-    final state = _ScanModelState(width: width, height: height, depth: depth);
-    for (final rawRow in chunks) {
-      final row = rawRow as List<Object?>;
-      final bytes = unpackBytes(row[3] as Object);
-      final aligned = (bytes.offsetInBytes & 3) == 0 ? bytes : Uint8List.fromList(bytes);
-      final bits = aligned.buffer.asUint32List(aligned.offsetInBytes, aligned.lengthInBytes >> 2);
-      final subMask = Uint32List(2)
-        ..[0] = _integer(row[4])
-        ..[1] = _integer(row[5]);
-      state.setChunk(_integer(row[0]), _integer(row[1]), _integer(row[2]), _ScanMaskChunk(bits, subMask));
-    }
-    return state;
-  }
-
   List<Object> _visibilityScan(List<Object?> args) {
-    final model = _scanModel = _applyScanModelDelta(args[0] as List<Object?>, _scanModel);
-    final overlay = _scanOverlay = _applyScanOverlay(args[1] as List<Object?>?, _scanOverlay);
+    final model = _scanModel = _applyScanGrid(args[0] as List<Object?>, _scanModel)!;
+    final overlay = _scanOverlay = _applyScanGrid(args[1] as List<Object?>?, _scanOverlay);
     final resolution = _integer(args[2]);
     final ox = (args[3] as num).toDouble();
     final oy = (args[4] as num).toDouble();
@@ -286,10 +325,35 @@ final class _MeshSession {
   int jobs = 0, decodeMicros = 0, meshMicros = 0, packMicros = 0;
 }
 
+final class _ScanSolidChunk implements VoxelChunkReader {
+  const _ScanSolidChunk._();
+
+  static const instance = _ScanSolidChunk._();
+
+  @override
+  bool get isFullySolid => true;
+
+  @override
+  VoxelChunkOccupancy? get occupancy => null;
+
+  @override
+  @pragma('vm:prefer-inline')
+  @pragma('dart2js:tryInline')
+  @pragma('wasm:prefer-inline')
+  int get(int index) => 1;
+
+  @override
+  void forEachOccupied(void Function(int index, int color) visit) {
+    for (var i = 0; i < voxelChunkVolume; i++) {
+      visit(i, 1);
+    }
+  }
+}
+
 final class _ScanMaskChunk implements VoxelChunkReader {
-  _ScanMaskChunk(this.bits, this.subMask)
+  _ScanMaskChunk(this.bits, this.subMask, {bool? fullySolid})
     : _occupancy = VoxelChunkOccupancy(bits, subMask),
-      _fullySolid = _isAllOnes(bits);
+      _fullySolid = fullySolid ?? _isAllOnes(bits);
 
   static bool _isAllOnes(Uint32List bits) {
     for (var i = 0; i < 128; i++) {
@@ -307,7 +371,7 @@ final class _ScanMaskChunk implements VoxelChunkReader {
   bool get isFullySolid => _fullySolid;
 
   @override
-  VoxelChunkOccupancy get occupancy => _occupancy;
+  VoxelChunkOccupancy? get occupancy => _fullySolid ? null : _occupancy;
 
   @override
   @pragma('vm:prefer-inline')

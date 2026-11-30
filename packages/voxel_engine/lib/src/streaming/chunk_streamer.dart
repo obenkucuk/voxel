@@ -136,8 +136,7 @@ final class ChunkStreamer implements VoxelQuery {
   final Set<ChunkPos> _pendingSet = {};
   ChunkPos _center = (x: 999999, z: 999999);
 
-  final HashMap<int, Uint8List> _lightSky = HashMap();
-  final HashMap<int, Uint8List> _lightBlock = HashMap();
+  final HashMap<int, Uint8List> _packedLight = HashMap();
   final Map<ChunkPos, int> _aoVerts = {};
 
   /// Currently active world dimension index.
@@ -171,10 +170,10 @@ final class ChunkStreamer implements VoxelQuery {
   CellLight lightAt(IVec3 b) {
     if (b.y < 0 || b.y >= ChunkSize.sizeY) return (sky: 15, block: 0);
     final key = keyOf(b.x >> ChunkSize.shiftX, b.z >> ChunkSize.shiftZ);
-    final sky = _lightSky[key];
-    if (sky == null) return (sky: 15, block: 0);
-    final i = ChunkSize.index(b.x & ChunkSize.maskX, b.y, b.z & ChunkSize.maskZ);
-    return (sky: sky[i], block: _lightBlock[key]![i]);
+    final packed = _packedLight[key];
+    if (packed == null) return (sky: 15, block: 0);
+    final p = packed[ChunkSize.index(b.x & ChunkSize.maskX, b.y, b.z & ChunkSize.maskZ)];
+    return (sky: p >>> 4, block: p & 0x0F);
   }
 
   /// Returns the ambient-occlusion vertex count recorded for the chunk at [pos].
@@ -184,8 +183,13 @@ final class ChunkStreamer implements VoxelQuery {
   void storeLight(ChunkPos pos, ChunkMeshResult surface) {
     _meshMsTotal += surface.ms;
     final key = keyOf(pos.x, pos.z);
-    _lightSky[key] = surface.sky;
-    _lightBlock[key] = surface.block;
+    final sky = surface.sky;
+    final block = surface.block;
+    final packed = _packedLight[key] ?? Uint8List(ChunkSize.volume);
+    for (var i = 0; i < ChunkSize.volume; i++) {
+      packed[i] = ((sky[i] & 0x0F) << 4) | (block[i] & 0x0F);
+    }
+    _packedLight[key] = packed;
     _aoVerts[pos] = surface.aoVerts;
   }
 
@@ -399,9 +403,7 @@ final class ChunkStreamer implements VoxelQuery {
 
   void _unload(ChunkPos pos) {
     if (_meshed.remove(pos)) sink.remove(pos);
-    final key = keyOf(pos.x, pos.z);
-    _lightSky.remove(key);
-    _lightBlock.remove(key);
+    _packedLight.remove(keyOf(pos.x, pos.z));
     _aoVerts.remove(pos);
   }
 
@@ -509,8 +511,7 @@ final class ChunkStreamer implements VoxelQuery {
       sink.remove(pos);
     }
     _meshed.clear();
-    _lightSky.clear();
-    _lightBlock.clear();
+    _packedLight.clear();
     _aoVerts.clear();
     _remeshAgain.clear();
     _chunks.clear();

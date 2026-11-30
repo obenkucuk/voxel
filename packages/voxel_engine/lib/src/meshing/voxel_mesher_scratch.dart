@@ -200,7 +200,7 @@ final class _CompositeScratch {
   }
 
   void _loadBlocks(VoxelMeshJob job, int ox, int oy, int oz) {
-    _blocks.fillRange(0, _blocks.length, 0);
+    if (job.step > 1) _blocks.fillRange(0, _blocks.length, 0);
     _paddedCoreBits.fillRange(0, _paddedCoreBits.length, 0);
     _paddedHaloBits.fillRange(0, _paddedHaloBits.length, 0);
     _hasPaddedBits = true;

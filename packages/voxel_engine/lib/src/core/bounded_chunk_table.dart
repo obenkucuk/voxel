@@ -1,9 +1,7 @@
-import 'dart:collection';
-
 import 'voxel_model.dart';
 
 /// Shared bounded 3D chunk table combining O(1) flat array indexing (when total
-/// chunk slots <= [maxFlatChunks]) with a packed-int sparse [HashMap] fallback.
+/// chunk slots <= [maxFlatChunks]) with a packed-int sparse insertion-ordered map fallback.
 ///
 /// Used across [VoxelModel], [VoxelRayIndex], [VoxelMaskGrid], and worker scan
 /// mirrors so every bounded chunked volume shares one zero-allocation lookup
@@ -16,7 +14,7 @@ final class BoundedChunkTable<T extends Object> {
 
   /// Maximum number of chunk slots before falling back exclusively to sparse storage.
   final int maxFlatChunks;
-  final HashMap<int, T> _sparse = HashMap();
+  final Map<int, T> _sparse = <int, T>{};
   int _chunksX = 0, _chunksY = 0, _chunksZ = 0;
   List<T?>? _flat;
   int _lastKey = -1;

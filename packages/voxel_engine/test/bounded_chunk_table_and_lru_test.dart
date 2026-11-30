@@ -50,4 +50,23 @@ void main() {
       expect(packed.raw, ChunkStreamer.keyOf(cx, cz));
     }
   });
+
+  test('BoundedChunkTable preserves exact insertion order across 30+ out-of-order chunk keys', () {
+    for (final maxFlat in [4096, 1]) {
+      final table = BoundedChunkTable<String>(width: 128, height: 128, depth: 128, maxFlatChunks: maxFlat);
+      final expectedOrder = <int>[];
+      // Insert 36 distinct keys in non-monotonic order via stride coprime to 64.
+      for (var step = 0; step < 36; step++) {
+        final idx = (step * 23 + 11) % 64;
+        final cx = idx & 3;
+        final cy = (idx >> 2) & 3;
+        final cz = (idx >> 4) & 3;
+        final packed = PackedChunkKey.fromCoords(cx, cy, cz).raw;
+        expectedOrder.add(packed);
+        table.setAt(cx, cy, cz, '$cx,$cy,$cz');
+      }
+      expect(table.length, 36);
+      expect(table.packedKeys.toList(), expectedOrder);
+    }
+  });
 }

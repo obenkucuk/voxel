@@ -47,17 +47,30 @@ final class ChunkMesher {
     bool lighting = true,
     List<VoxelRenderShape>? renderShapes,
   }) {
-    final opaque256 = List<bool>.filled(256, true);
-    final skippableOpaque256 = List<bool>.filled(256, false);
+    final opaque256 = Uint8List(256)..fillRange(0, 256, 1);
+    final skippableOpaque256 = Uint8List(256);
+    final blockFlags = Uint8List(256);
     for (var i = 0; i < opaque.length && i < 255; i++) {
       final isOpaque = opaque[i] != 0;
-      opaque256[i] = isOpaque;
-      if (isOpaque &&
-          i < shape.length &&
-          shape[i] == terrainShapeCube &&
-          (i >= emission.length || emission[i] < glowThreshold) &&
-          (i * 4 + 3 >= palette.length || palette[i * 4 + 3] >= 0.99)) {
-        skippableOpaque256[i] = true;
+      opaque256[i] = isOpaque ? 1 : 0;
+      final hasShape = i < shape.length;
+      final sh = hasShape ? shape[i] : terrainShapeCube;
+      final ba = i * 4 + 3 < palette.length ? palette[i * 4 + 3] : 1.0;
+      final glows = i < emission.length && emission[i] >= glowThreshold;
+      if (isOpaque && hasShape && sh == terrainShapeCube && !glows && ba >= 0.99) {
+        skippableOpaque256[i] = 1;
+      }
+      if (i > 0 && hasShape) {
+        final isLiquid = sh == terrainShapeLiquid;
+        final isNonCube = sh != terrainShapeCube && !isLiquid;
+        final toLiquid = isLiquid || ba < 0.99;
+        final cubeGlows = !toLiquid && glows;
+        var flags = 0;
+        if (isNonCube) flags |= _flagNonCube | _flagNeedsPalette;
+        if (isLiquid) flags |= _flagLiquidShape;
+        if (toLiquid) flags |= _flagToLiquid;
+        if (cubeGlows) flags |= _flagGlows | _flagNeedsPalette;
+        blockFlags[i] = flags;
       }
     }
     final scratch = TerrainMesherScratch.shared();
@@ -65,6 +78,7 @@ final class ChunkMesher {
     return ChunkMesher._(
       opaque256,
       skippableOpaque256,
+      blockFlags,
       scratch,
       stats,
       TerrainLightSolver(opaque256: opaque256, shape: shape, emission: emission, lighting: lighting),
@@ -86,6 +100,7 @@ final class ChunkMesher {
   ChunkMesher._(
     this._opaque256,
     this._skippableOpaque256,
+    this._blockFlags,
     this._scratch,
     this._stats,
     this._lightSolver,
@@ -133,6 +148,11 @@ final class ChunkMesher {
   static const int _chunkVolume = ChunkSize.volume;
   static const int _air = 0;
   static const int _maxLight = terrainMaxLight;
+  static const int _flagNonCube = 1 << 0;
+  static const int _flagLiquidShape = 1 << 1;
+  static const int _flagToLiquid = 1 << 2;
+  static const int _flagGlows = 1 << 3;
+  static const int _flagNeedsPalette = 1 << 4;
 
   static const TerrainVisibilityBuilder _visibilityBuilder = TerrainVisibilityBuilder();
 
@@ -141,8 +161,9 @@ final class ChunkMesher {
 
   /// Block shape code table indexed by block ID.
   final Uint8List shape;
-  final List<bool> _opaque256;
-  final List<bool> _skippableOpaque256;
+  final Uint8List _opaque256;
+  final Uint8List _skippableOpaque256;
+  final Uint8List _blockFlags;
 
   /// Block light emission levels (`0..15`) indexed by block ID.
   final Uint8List emission;
@@ -193,7 +214,7 @@ final class ChunkMesher {
   bool _opaqueAt(int x, int y, int z) {
     if (y < 0) return true;
     if (y >= _sizeY || terrainOutside(x, z)) return false;
-    return _opaque256[_blocks[terrainCellIndex(x, y, z)]];
+    return _opaque256[_blocks[terrainCellIndex(x, y, z)]] != 0;
   }
 
   @pragma('vm:prefer-inline')
@@ -291,7 +312,7 @@ final class ChunkMesher {
     for (var z = 0; z < _sizeZ; z++) {
       final row = terrainCellIndex(0, yTop, z);
       for (var x = 0; x < _sizeX; x++) {
-        if (!opaque[blocks[row + x]]) return false;
+        if (opaque[blocks[row + x]] == 0) return false;
       }
     }
     // Bottom cap (y = yBase - 1; yBase == 0 is already occluded by ay < 0)
@@ -300,21 +321,21 @@ final class ChunkMesher {
       for (var z = 0; z < _sizeZ; z++) {
         final row = terrainCellIndex(0, yBot, z);
         for (var x = 0; x < _sizeX; x++) {
-          if (!opaque[blocks[row + x]]) return false;
+          if (opaque[blocks[row + x]] == 0) return false;
         }
       }
     }
     // Four vertical side shells (-X, +X, -Z, +Z)
     for (var y = yBase; y < yTop; y++) {
       for (var z = 0; z < _sizeZ; z++) {
-        if (!opaque[blocks[terrainCellIndex(-1, y, z)]] || !opaque[blocks[terrainCellIndex(_sizeX, y, z)]]) {
+        if (opaque[blocks[terrainCellIndex(-1, y, z)]] == 0 || opaque[blocks[terrainCellIndex(_sizeX, y, z)]] == 0) {
           return false;
         }
       }
       final rowNegZ = terrainCellIndex(0, y, -1);
       final rowPosZ = terrainCellIndex(0, y, _sizeZ);
       for (var x = 0; x < _sizeX; x++) {
-        if (!opaque[blocks[rowNegZ + x]] || !opaque[blocks[rowPosZ + x]]) {
+        if (opaque[blocks[rowNegZ + x]] == 0 || opaque[blocks[rowPosZ + x]] == 0) {
           return false;
         }
       }
@@ -352,16 +373,19 @@ final class ChunkMesher {
           for (var x = 0; x < _sizeX; x++) {
             final id = _blocks[terrainCellIndex(x, y, z)];
             if (id == _air) continue;
-            final sh = shape[id];
+            final flags = _blockFlags[id];
+            if ((flags & _flagNeedsPalette) == 0) {
+              _emitCubeOrLiquidFaces(chunkX, chunkZ, x, y, z, id, flags, 0.0, 0.0, 0.0, 1.0, aos, glow);
+              continue;
+            }
             final br = palette[id * 4];
             final bg = palette[id * 4 + 1];
             final bb = palette[id * 4 + 2];
             final ba = palette[id * 4 + 3];
 
-            if (sh != terrainShapeCube &&
-                sh != terrainShapeLiquid &&
+            if ((flags & _flagNonCube) != 0 &&
                 _shapeEmitter.emitNonCube(
-                  sh: sh,
+                  sh: shape[id],
                   id: id,
                   x: x,
                   y: y,
@@ -377,7 +401,7 @@ final class ChunkMesher {
               continue;
             }
 
-            _emitCubeOrLiquidFaces(chunkX, chunkZ, x, y, z, id, sh, br, bg, bb, ba, aos, glow);
+            _emitCubeOrLiquidFaces(chunkX, chunkZ, x, y, z, id, flags, br, bg, bb, ba, aos, glow);
           }
         }
       }
@@ -394,7 +418,7 @@ final class ChunkMesher {
     int y,
     int z,
     int id,
-    int sh,
+    int blockFlags,
     double br,
     double bg,
     double bb,
@@ -402,10 +426,10 @@ final class ChunkMesher {
     List<int> aos,
     TerrainQuadBuffer glow,
   ) {
-    final isLiquid = sh == terrainShapeLiquid;
+    final isLiquid = (blockFlags & _flagLiquidShape) != 0;
     final lowered = isLiquid && _at(x, y + 1, z) != id;
-    final toLiquid = isLiquid || ba < 0.99;
-    final glows = !toLiquid && id < emission.length && emission[id] >= glowThreshold;
+    final toLiquid = (blockFlags & _flagToLiquid) != 0;
+    final glows = (blockFlags & _flagGlows) != 0;
     final keyed = id | (lowered ? terrainKeyLowered : 0) | (toLiquid ? terrainKeyLiquid : 0) | terrainKeyPresent;
     final at = ChunkSize.index(x, y, z);
 
@@ -419,7 +443,7 @@ final class ChunkMesher {
       if (ay < 0) continue;
       final nb = _at(ax, ay, az);
       if (nb != _air) {
-        if (_opaque256[nb]) continue;
+        if (_opaque256[nb] != 0) continue;
         if (nb == id) continue;
         if (isLiquid && shape[nb] == terrainShapeLiquid) continue;
       }

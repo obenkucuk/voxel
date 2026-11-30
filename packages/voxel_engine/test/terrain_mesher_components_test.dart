@@ -9,9 +9,9 @@ void main() {
   group('TerrainVisibilityBuilder', () {
     test('separates faces across an opaque dividing wall and connects through a carved tunnel', () {
       final scratch = TerrainMesherScratch.shared();
-      final opaque = List<bool>.filled(256, false);
-      opaque[1] = true;
-      opaque[terrainSentinelId] = true;
+      final opaque = Uint8List(256);
+      opaque[1] = 1;
+      opaque[terrainSentinelId] = 1;
 
       // Clear section 0 (y=0..15) in the center chunk.
       for (var y = 0; y < 16; y++) {
@@ -139,7 +139,7 @@ void main() {
 
     test('TerrainLightSolver with lighting=false fills sky light to max and clears glow', () {
       final scratch = TerrainMesherScratch.shared();
-      final opaque = List<bool>.filled(256, false)..[terrainSentinelId] = true;
+      final opaque = Uint8List(256)..[terrainSentinelId] = 1;
       final solver = TerrainLightSolver(
         opaque256: opaque,
         shape: Uint8List(256),
@@ -205,6 +205,34 @@ void main() {
       expect(optimized.aoVerts, reference.aoVerts);
       expect(optimized.minY, reference.minY);
       expect(optimized.maxY, reference.maxY);
+    });
+
+    test('ring-buffer light queue drains cleanly even when fullSkySeed exceeds queue capacity', () {
+      final table = VoxelBlockTable([
+        const VoxelBlockDef(shape: BlockShape.cube, solid: false, opaque: false, r: 0, g: 0, b: 0),
+        const VoxelBlockDef(shape: BlockShape.cube, solid: true, opaque: true, r: 0.5, g: 0.5, b: 0.5),
+      ]);
+      // Stone roof at y = 10 with a 1x1 skylight hole at (8, 10, 8), so activeTop = 127
+      // seeds ~270k lit cells (> 131,072 ring-buffer capacity) under fullSkySeed = true.
+      final vol = Uint8List(ChunkSize.volume);
+      for (var z = 0; z < ChunkSize.sizeZ; z++) {
+        for (var x = 0; x < ChunkSize.sizeX; x++) {
+          vol[ChunkSize.index(x, 0, z)] = 1;
+          if (!(x == 8 && z == 8)) {
+            vol[ChunkSize.index(x, 10, z)] = 1;
+          }
+        }
+      }
+      final mesher = table.mesher(lighting: true);
+      ChunkMesher.fullSkySeed = false;
+      final fast = mesher.buildPacked(0, 0, <Uint8List?>[vol, ...ChunkMesher.noNeighbours]);
+      ChunkMesher.fullSkySeed = true;
+      final full = mesher.buildPacked(0, 0, <Uint8List?>[vol, ...ChunkMesher.noNeighbours]);
+      ChunkMesher.fullSkySeed = false;
+
+      expect(fast.sky, orderedEquals(full.sky));
+      expect(full.sky[ChunkSize.index(8, 9, 8)], 15);
+      expect(full.sky[ChunkSize.index(7, 9, 8)], 14);
     });
   });
 }

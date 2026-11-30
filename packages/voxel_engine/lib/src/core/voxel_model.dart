@@ -176,6 +176,29 @@ class VoxelModel implements VoxelGridReader {
       .._durabilityRevision = durabilityRevision;
   }
 
+  /// Reconstructs a [VoxelModel] from pre-built ordered [chunks] and metadata
+  /// transferred across an isolate boundary.
+  factory VoxelModel.fromTransferredChunks({
+    required int width,
+    required int height,
+    required int depth,
+    required int revision,
+    required int lastNonRemovalRevision,
+    required int durabilityRevision,
+    required Iterable<({ChunkKey key, VoxelChunk chunk})> chunks,
+  }) {
+    final result = VoxelModel(width: width, height: height, depth: depth);
+    for (final entry in chunks) {
+      final key = entry.key;
+      result._chunks.setAt(key.x, key.y, key.z, entry.chunk);
+      result._blockCount += entry.chunk.count;
+    }
+    return result
+      .._revision = revision
+      .._lastNonRemovalRevision = lastNonRemovalRevision
+      .._durabilityRevision = durabilityRevision;
+  }
+
   /// Builds a fresh model from ordered, byte-indexed nonempty voxel writes.
   /// [populate] runs synchronously; the writer closes on return or failure.
   /// Transparent writes are ignored. Existing models use ordinary edit APIs.
@@ -501,13 +524,32 @@ class VoxelModel implements VoxelGridReader {
           changed.add(key);
         } else if (ox + 16 > width || oy + 16 > height || oz + 16 > depth) {
           final chunk = entry.value;
-          for (var i = 0; i < voxelChunkVolume; i++) {
-            final local = VoxelLocalIndex(i);
-            if (ox + local.x >= width || oy + local.y >= height || oz + local.z >= depth) {
-              if (chunk.durabilityOverrideAt(i) > 1) overridesChanged = true;
-              if (chunk.set(i, 0)) {
-                _blockCount--;
-                changed.add(key);
+          if (chunk.storageMode == VoxelStorageMode.sparse) {
+            final outOfBounds = <int>[];
+            chunk.forEachOccupied((i, _) {
+              final local = VoxelLocalIndex(i);
+              if (ox + local.x >= width || oy + local.y >= height || oz + local.z >= depth) {
+                outOfBounds.add(i);
+              }
+            });
+            if (outOfBounds.isNotEmpty) {
+              for (final i in outOfBounds) {
+                if (chunk.durabilityOverrideAt(i) > 1) overridesChanged = true;
+                if (chunk.set(i, 0)) {
+                  _blockCount--;
+                }
+              }
+              changed.add(key);
+            }
+          } else {
+            for (var i = 0; i < voxelChunkVolume; i++) {
+              final local = VoxelLocalIndex(i);
+              if (ox + local.x >= width || oy + local.y >= height || oz + local.z >= depth) {
+                if (chunk.durabilityOverrideAt(i) > 1) overridesChanged = true;
+                if (chunk.set(i, 0)) {
+                  _blockCount--;
+                  changed.add(key);
+                }
               }
             }
           }
@@ -562,11 +604,74 @@ class VoxelModel implements VoxelGridReader {
 
   /// Fills rows `[firstZ, endZ)` of horizontal layer [y] with [color].
   VoxelChange fillLayerRows(int y, int color, int firstZ, int endZ) {
-    if (y < 0 || y >= height) return const VoxelChange();
+    if (color < 0 || color > 0xFFFFFFFF) {
+      throw ArgumentError.value(color, 'color', 'Expected 32-bit ARGB.');
+    }
+    final normalized = color >>> 24 == 0 ? 0 : color | 0xFF000000;
+    final z0 = math.max(0, firstZ);
+    final z1 = math.min(depth, endZ);
+    if (y < 0 || y >= height || z0 >= z1) return const VoxelChange();
+
+    final cy = y >> 4;
+    final localY = (y & 15) << 8;
+    final cz0 = z0 >> 4;
+    final cz1 = (z1 - 1) >> 4;
+    final cx1 = (width - 1) >> 4;
     final changed = <ChunkKey>{};
-    for (var z = math.max(0, firstZ); z < math.min(depth, endZ); z++) {
-      for (var x = 0; x < width; x++) {
-        if (setBlock(x, y, z, color)) changed.add(chunkOf(x, y, z));
+
+    for (var cz = cz0; cz <= cz1; cz++) {
+      final lzStart = cz == cz0 ? (z0 & 15) : 0;
+      final lzEnd = cz == cz1 ? ((z1 - 1) & 15) + 1 : 16;
+      for (var cx = 0; cx <= cx1; cx++) {
+        final lxEnd = cx == cx1 ? ((width - 1) & 15) + 1 : 16;
+        var chunk = _chunkAtCoords(cx, cy, cz);
+        if (chunk == null) {
+          if (normalized == 0) continue;
+          chunk = VoxelChunk();
+          _chunks.setAt(cx, cy, cz, chunk);
+        } else if (chunk.storageMode == VoxelStorageMode.uniform && chunk.get(0) == normalized) {
+          continue;
+        }
+        var tileChanged = false;
+        if (normalized == 0) {
+          final checkOverrides = chunk.hasDurabilityOverrides;
+          for (var lz = lzStart; lz < lzEnd; lz++) {
+            final rowBase = localY | (lz << 4);
+            for (var lx = 0; lx < lxEnd; lx++) {
+              final index = rowBase | lx;
+              if (checkOverrides && chunk.durabilityOverrideAt(index) > 1) {
+                _durabilitySnapshot = null;
+              }
+              if (chunk.set(index, 0)) {
+                _revision++;
+                _blockCount--;
+                _durabilityRevision++;
+                tileChanged = true;
+              }
+            }
+          }
+          if (chunk.count == 0) {
+            _chunks.removeAt(cx, cy, cz);
+          }
+        } else {
+          for (var lz = lzStart; lz < lzEnd; lz++) {
+            final rowBase = localY | (lz << 4);
+            for (var lx = 0; lx < lxEnd; lx++) {
+              final index = rowBase | lx;
+              final oldCount = chunk.count;
+              if (chunk.set(index, normalized)) {
+                _revision++;
+                _lastNonRemovalRevision = _revision;
+                if (chunk.count > oldCount) {
+                  _blockCount++;
+                  _durabilityRevision++;
+                }
+                tileChanged = true;
+              }
+            }
+          }
+        }
+        if (tileChanged) changed.add((x: cx, y: cy, z: cz));
       }
     }
     return VoxelChange(chunks: changed);

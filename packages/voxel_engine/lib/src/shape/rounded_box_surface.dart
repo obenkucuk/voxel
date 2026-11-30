@@ -162,8 +162,8 @@ final class RoundedBoxSurface {
           normalAxis = axes[i * 2];
           normalSign = axes[i * 2 + 1];
         }
-      } else {
-        exit = math.min(exit, crossing);
+      } else if (crossing < exit) {
+        exit = crossing;
       }
       if (enter > exit) return null;
     }

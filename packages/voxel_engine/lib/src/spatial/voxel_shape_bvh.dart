@@ -289,40 +289,40 @@ final class VoxelShapeBvh {
   @pragma('vm:prefer-inline')
   @pragma('dart2js:tryInline')
   @pragma('wasm:prefer-inline')
-  bool _hitsNode(int node, double ox, double oy, double oz, double invDx, double invDy, double invDz) {
+  double _nodeEntry(int node, double ox, double oy, double oz, double invDx, double invDy, double invDz) {
     final b = node * 6;
     var near = 0.0, far = 1.0 - 1e-6;
 
     if (invDx.isNaN) {
-      if (ox < _bounds[b] || ox > _bounds[b + 3]) return false;
+      if (ox < _bounds[b] || ox > _bounds[b + 3]) return double.infinity;
     } else {
       final t1 = (_bounds[b] - ox) * invDx;
       final t2 = (_bounds[b + 3] - ox) * invDx;
       near = math.max(near, math.min(t1, t2));
       far = math.min(far, math.max(t1, t2));
-      if (near > far) return false;
+      if (near > far) return double.infinity;
     }
 
     if (invDy.isNaN) {
-      if (oy < _bounds[b + 1] || oy > _bounds[b + 4]) return false;
+      if (oy < _bounds[b + 1] || oy > _bounds[b + 4]) return double.infinity;
     } else {
       final t1 = (_bounds[b + 1] - oy) * invDy;
       final t2 = (_bounds[b + 4] - oy) * invDy;
       near = math.max(near, math.min(t1, t2));
       far = math.min(far, math.max(t1, t2));
-      if (near > far) return false;
+      if (near > far) return double.infinity;
     }
 
     if (invDz.isNaN) {
-      if (oz < _bounds[b + 2] || oz > _bounds[b + 5]) return false;
+      if (oz < _bounds[b + 2] || oz > _bounds[b + 5]) return double.infinity;
     } else {
       final t1 = (_bounds[b + 2] - oz) * invDz;
       final t2 = (_bounds[b + 5] - oz) * invDz;
       near = math.max(near, math.min(t1, t2));
       far = math.min(far, math.max(t1, t2));
-      if (near > far) return false;
+      if (near > far) return double.infinity;
     }
-    return true;
+    return near;
   }
 
   /// Whether the segment `origin -> origin + direction` is obstructed (`t < 1 - 1e-6`).
@@ -333,7 +333,7 @@ final class VoxelShapeBvh {
     final invDx = dx.abs() < 1e-12 ? double.nan : 1.0 / dx;
     final invDy = dy.abs() < 1e-12 ? double.nan : 1.0 / dy;
     final invDz = dz.abs() < 1e-12 ? double.nan : 1.0 / dz;
-    if (!_hitsNode(0, ox, oy, oz, invDx, invDy, invDz)) return false;
+    if (_nodeEntry(0, ox, oy, oz, invDx, invDy, invDz) > 1.0) return false;
 
     final hasShapes = _shapes.isNotEmpty;
     var stack = _stack;
@@ -347,24 +347,37 @@ final class VoxelShapeBvh {
         final itemIndex = -1 - l;
         if (!hasShapes) return true;
         final shape = _shapes[itemIndex];
-        // Leaf AABB was already proved intersecting [0, 1 - 1e-6] by _hitsNode.
+        // Leaf AABB was already proved intersecting [0, 1 - 1e-6] by _nodeEntry.
         if (shape.isBox) return true;
         final t = shape.rayEntryWithInvDir(ox, oy, oz, dx, dy, dz, invDx, invDy, invDz, maxDistance: 1.0);
         if (t != null && t < 1.0 - 1e-6) return true;
         continue;
       }
       final r = _right[node];
-      if (_hitsNode(r, ox, oy, oz, invDx, invDy, invDz)) {
-        if (sp == stack.length) {
+      final tl = _nodeEntry(l, ox, oy, oz, invDx, invDy, invDz);
+      final tr = _nodeEntry(r, ox, oy, oz, invDx, invDy, invDz);
+      if (tl <= 1.0 && tr <= 1.0) {
+        if (sp + 2 > stack.length) {
           stack = Int32List(stack.length * 2)..setAll(0, stack);
         }
-        stack[sp++] = r;
-      }
-      if (_hitsNode(l, ox, oy, oz, invDx, invDy, invDz)) {
+        // Push farther child first so the LIFO stack pops the nearer child first.
+        if (tl <= tr) {
+          stack[sp++] = r;
+          stack[sp++] = l;
+        } else {
+          stack[sp++] = l;
+          stack[sp++] = r;
+        }
+      } else if (tl <= 1.0) {
         if (sp == stack.length) {
           stack = Int32List(stack.length * 2)..setAll(0, stack);
         }
         stack[sp++] = l;
+      } else if (tr <= 1.0) {
+        if (sp == stack.length) {
+          stack = Int32List(stack.length * 2)..setAll(0, stack);
+        }
+        stack[sp++] = r;
       }
     }
     return false;

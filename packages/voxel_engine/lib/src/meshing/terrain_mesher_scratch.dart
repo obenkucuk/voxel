@@ -30,6 +30,12 @@ const int terrainSentinelId = 255;
 /// Maximum sky or block light level (`0..15`).
 const int terrainMaxLight = 15;
 
+/// Fixed capacity (131,072 entries = 512 KB) of the light BFS ring buffer queue.
+const int terrainLightQueueCapacity = 131072;
+
+/// Bitmask (`0x1FFFF`) for wrapping indices in [TerrainMesherScratch.queue].
+const int terrainLightQueueMask = terrainLightQueueCapacity - 1;
+
 /// Built-in block shape code for liquid cells.
 const int terrainShapeLiquid = 2;
 
@@ -134,6 +140,7 @@ final class TerrainMesherScratch {
     required this.sky,
     required this.glow,
     required this.queue,
+    required this.inQueue,
     required this.faces,
     required this.sliceActive,
     required this.visVisited,
@@ -163,7 +170,8 @@ final class TerrainMesherScratch {
       blocks: blocks,
       sky: Uint8List(terrainPadVolume),
       glow: Uint8List(terrainPadVolume),
-      queue: Int32List(terrainPadVolume * 2),
+      queue: Int32List(terrainLightQueueCapacity),
+      inQueue: Uint32List(terrainPadVolume >> 5),
       faces: [for (var f = 0; f < 6; f++) Int32List(ChunkSize.volume)],
       sliceActive: Uint8List(6 * ChunkSize.sizeY),
       visVisited: Uint32List(128),
@@ -183,8 +191,11 @@ final class TerrainMesherScratch {
   /// Padded 64×64×128 block light volume (`0..15`).
   final Uint8List glow;
 
-  /// BFS work queue for light propagation.
+  /// Fixed-capacity ring buffer queue (131,072 entries = 512 KB) for light BFS propagation.
   final Int32List queue;
+
+  /// Deduplication bitset (64 KB) for queued 64×64×128 light propagation cells.
+  final Uint32List inQueue;
 
   /// Per-face-direction greedy merge key grids for the center chunk.
   final List<Int32List> faces;

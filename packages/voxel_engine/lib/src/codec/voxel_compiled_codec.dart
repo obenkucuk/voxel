@@ -1,8 +1,7 @@
 import 'dart:typed_data';
 
-import 'package:archive/archive.dart';
-
 import '../core/voxel_model.dart';
+import 'voxel_gzip.dart';
 
 /// Decoded compiled voxel asset containing the [VoxelModel], source digest, and optional metadata.
 typedef DecodedCompiledVoxel = ({VoxelModel model, String sourceSha256, Uint8List? metadata});
@@ -89,10 +88,7 @@ abstract final class VoxelCompiledCodec {
 
   /// Decodes a gzip-compressed compiled asset along with its source digest and metadata.
   static DecodedCompiledVoxel decodeGzipWithMetadata(Uint8List bytes, {String? expectedSourceSha256}) =>
-      decodeWithMetadata(
-        const GZipDecoder().decodeBytes(bytes, verify: true, throwOnError: true),
-        expectedSourceSha256: expectedSourceSha256,
-      );
+      decodeWithMetadata(gunzipBytes(bytes), expectedSourceSha256: expectedSourceSha256);
 
   /// Decodes an uncompressed compiled asset along with its source digest and metadata.
   static DecodedCompiledVoxel decodeWithMetadata(Uint8List bytes, {String? expectedSourceSha256}) {

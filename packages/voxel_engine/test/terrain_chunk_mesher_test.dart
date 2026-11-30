@@ -332,4 +332,49 @@ void main() {
     // Sky light passes vertically through non-opaque ID 254 glass.
     expect(mesh.sky[ChunkSize.index(9, 9, 8)], 15);
   });
+
+  test('ChunkStreamer packs sky and block light into 4-bit nibbles without data loss', () {
+    final table = _testTable();
+    final streamer = ChunkStreamer(table: table, sink: _NoopMeshSink());
+    final sky = Uint8List(ChunkSize.volume);
+    final block = Uint8List(ChunkSize.volume);
+    for (var s = 0; s < 16; s++) {
+      for (var b = 0; b < 16; b++) {
+        final idx = ChunkSize.index(s, b, 0);
+        sky[idx] = s;
+        block[idx] = b;
+      }
+    }
+    final empty = Uint32List(0);
+    final surface = TerrainChunkMesh(
+      empty,
+      empty,
+      empty,
+      empty,
+      sky: sky,
+      block: block,
+      sectionVisibility: Uint16List(8),
+      minY: 0,
+      maxY: 0,
+    );
+    streamer.storeLight((x: 0, z: 0), surface);
+
+    for (var s = 0; s < 16; s++) {
+      for (var b = 0; b < 16; b++) {
+        expect(streamer.lightAt(IVec3(s, b, 0)), (sky: s, block: b));
+      }
+    }
+    expect(streamer.lightAt(const IVec3(0, -1, 0)), (sky: 15, block: 0));
+    expect(streamer.lightAt(const IVec3(16, 0, 0)), (sky: 15, block: 0));
+    streamer.reset();
+    expect(streamer.lightAt(const IVec3(0, 0, 0)), (sky: 15, block: 0));
+  });
+}
+
+final class _NoopMeshSink implements ChunkMeshSink {
+  @override
+  void apply(ChunkPos pos, ChunkMeshResult result) {}
+
+  @override
+  void remove(ChunkPos pos) {}
 }

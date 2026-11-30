@@ -36,13 +36,16 @@ const _spanProbe = 1e-9;
 typedef _ShapeHit = ({int axis, int sign, double distance});
 typedef _AabbHit = ({double enter, double exit, int normalAxis});
 
+@pragma('vm:prefer-inline')
+@pragma('dart2js:tryInline')
+@pragma('wasm:prefer-inline')
 _AabbHit? _intersectAabb(
   double ox,
   double oy,
   double oz,
-  double dx,
-  double dy,
-  double dz,
+  double invDx,
+  double invDy,
+  double invDz,
   double minX,
   double maxX,
   double minY,
@@ -50,30 +53,49 @@ _AabbHit? _intersectAabb(
   double minZ,
   double maxZ,
   double enter,
-  double exit, {
-  double epsilon = 1e-12,
-  bool inclusiveHigh = false,
-  bool tieUpdatesNormal = false,
-}) {
+  double exit,
+) {
   var normalAxis = -1;
 
-  bool stepAxis(int axis, double o, double d, double low, double high) {
-    if (epsilon == 0 ? d == 0 : d.abs() < epsilon) {
-      return !(o < low || (inclusiveHigh ? o > high : o >= high));
-    }
-    final a = (low - o) / d, b = (high - o) / d;
+  if (invDx.isNaN) {
+    if (ox < minX || ox >= maxX) return null;
+  } else {
+    final a = (minX - ox) * invDx, b = (maxX - ox) * invDx;
     final near = a < b ? a : b, far = a < b ? b : a;
-    if (tieUpdatesNormal ? near >= enter : near > enter) {
+    if (near > enter) {
       enter = near;
-      normalAxis = axis;
+      normalAxis = 0;
     }
     if (far < exit) exit = far;
-    return enter <= exit;
+    if (enter > exit) return null;
   }
 
-  if (!stepAxis(0, ox, dx, minX, maxX)) return null;
-  if (!stepAxis(1, oy, dy, minY, maxY)) return null;
-  if (!stepAxis(2, oz, dz, minZ, maxZ)) return null;
+  if (invDy.isNaN) {
+    if (oy < minY || oy >= maxY) return null;
+  } else {
+    final a = (minY - oy) * invDy, b = (maxY - oy) * invDy;
+    final near = a < b ? a : b, far = a < b ? b : a;
+    if (near > enter) {
+      enter = near;
+      normalAxis = 1;
+    }
+    if (far < exit) exit = far;
+    if (enter > exit) return null;
+  }
+
+  if (invDz.isNaN) {
+    if (oz < minZ || oz >= maxZ) return null;
+  } else {
+    final a = (minZ - oz) * invDz, b = (maxZ - oz) * invDz;
+    final near = a < b ? a : b, far = a < b ? b : a;
+    if (near > enter) {
+      enter = near;
+      normalAxis = 2;
+    }
+    if (far < exit) exit = far;
+    if (enter > exit) return null;
+  }
+
   return (enter: enter, exit: exit, normalAxis: normalAxis);
 }
 
@@ -99,9 +121,29 @@ VoxelHit? _raycastRoundedHint(
   if ((dx != 0 && dx.abs() < 1e-12) || (dy != 0 && dy.abs() < 1e-12) || (dz != 0 && dz.abs() < 1e-12)) {
     return null;
   }
-  final span = _roundedCoreSpan(ox, oy, oz, dx, dy, dz, cell.x, cell.y, cell.z, shape, 0, maxDistance);
-  if (span == null || span.start >= maxDistance) return null;
+  final invDx = dx != 0 ? 1.0 / dx : double.nan;
+  final invDy = dy != 0 ? 1.0 / dy : double.nan;
+  final invDz = dz != 0 ? 1.0 / dz : double.nan;
   final pitch = shape.pitch;
+  final span = _roundedCoreSpan(
+    ox,
+    oy,
+    oz,
+    dx,
+    dy,
+    dz,
+    invDx,
+    invDy,
+    invDz,
+    cell.x,
+    cell.y,
+    cell.z,
+    shape,
+    pitch,
+    0,
+    maxDistance,
+  );
+  if (span == null || span.start >= maxDistance) return null;
   final hit = roundedBoxSurface.intersectRay(
     ox - cell.x * pitch,
     oy - cell.y * pitch,
@@ -143,8 +185,11 @@ VoxelHit? _raycastShape(
   if ((!activeX && dx != 0) || (!activeY && dy != 0) || (!activeZ && dz != 0)) {
     cellGrid = false;
   }
+  final invDx = activeX ? 1.0 / dx : double.nan;
+  final invDy = activeY ? 1.0 / dy : double.nan;
+  final invDz = activeZ ? 1.0 / dz : double.nan;
 
-  final boundsHit = _intersectAabb(ox, oy, oz, dx, dy, dz, 0, sizeX, 0, sizeY, 0, sizeZ, 0.0, maxDistance);
+  final boundsHit = _intersectAabb(ox, oy, oz, invDx, invDy, invDz, 0, sizeX, 0, sizeY, 0, sizeZ, 0.0, maxDistance);
   if (boundsHit == null || !boundsHit.exit.isFinite || boundsHit.exit < 0) {
     return null;
   }
@@ -152,8 +197,9 @@ VoxelHit? _raycastShape(
   final exit = boundsHit.exit;
   var normalAxis = boundsHit.normalAxis;
 
-  final cursor = cellGrid ? index?.query() : null;
+  final cursor = cellGrid ? index?.reusableQuery() : null;
   final pitch = shape.pitch;
+  final invPitch = 1.0 / pitch;
   final radius = shape.cornerRadius;
   var t = enter;
 
@@ -162,7 +208,9 @@ VoxelHit? _raycastShape(
     final px = ox + dx * probe;
     final py = oy + dy * probe;
     final pz = oz + dz * probe;
-    final x = (px / pitch).floor(), y = (py / pitch).floor(), z = (pz / pitch).floor();
+    final x = (px * invPitch).floor();
+    final y = (py * invPitch).floor();
+    final z = (pz * invPitch).floor();
     if (x < 0 || x >= width || y < 0 || y >= height || z < 0 || z >= depth) {
       return null;
     }
@@ -173,7 +221,7 @@ VoxelHit? _raycastShape(
     final size = skipSize > 0 ? skipSize : 1;
     if (activeX) {
       final boundary = ((x & -size) + (dx > 0 ? size : 0)) * pitch;
-      final crossing = (boundary - ox) / dx;
+      final crossing = (boundary - ox) * invDx;
       if (crossing < next) {
         next = crossing;
         nextAxis = 0;
@@ -181,7 +229,7 @@ VoxelHit? _raycastShape(
     }
     if (activeY) {
       final boundary = ((y & -size) + (dy > 0 ? size : 0)) * pitch;
-      final crossing = (boundary - oy) / dy;
+      final crossing = (boundary - oy) * invDy;
       if (crossing < next) {
         next = crossing;
         nextAxis = 1;
@@ -189,7 +237,7 @@ VoxelHit? _raycastShape(
     }
     if (activeZ) {
       final boundary = ((z & -size) + (dz > 0 ? size : 0)) * pitch;
-      final crossing = (boundary - oz) / dz;
+      final crossing = (boundary - oz) * invDz;
       if (crossing < next) {
         next = crossing;
         nextAxis = 2;
@@ -208,10 +256,21 @@ VoxelHit? _raycastShape(
         };
         facade = (axis: normalAxis < 0 ? 1 : normalAxis, sign: direction > 0 ? -1 : 1, distance: t);
       } else {
-        final span = cellGrid ? _roundedCoreSpan(ox, oy, oz, dx, dy, dz, x, y, z, shape, t, end) : (start: t, end: end);
+        final span = cellGrid
+            ? _roundedCoreSpan(ox, oy, oz, dx, dy, dz, invDx, invDy, invDz, x, y, z, shape, pitch, t, end)
+            : (start: t, end: end);
         if (span != null) {
-          final lx = ox - x * pitch, ly = oy - y * pitch, lz = oz - z * pitch;
-          facade = roundedBoxSurface.intersectRay(lx, ly, lz, dx, dy, dz, radius, span.start, span.end);
+          facade = roundedBoxSurface.intersectRay(
+            ox - x * pitch,
+            oy - y * pitch,
+            oz - z * pitch,
+            dx,
+            dy,
+            dz,
+            radius,
+            span.start,
+            span.end,
+          );
         }
       }
       if (facade != null) {
@@ -241,22 +300,27 @@ VoxelHit? _raycastShape(
   double dx,
   double dy,
   double dz,
+  double invDx,
+  double invDy,
+  double invDz,
   int cx,
   int cy,
   int cz,
   VoxelBlockShape shape,
+  double pitch,
   double start,
   double end,
 ) {
-  final pitch = shape.pitch;
-  final lowX = cx * pitch, lowY = cy * pitch, lowZ = cz * pitch;
+  final lowX = cx * pitch;
+  final lowY = cy * pitch;
+  final lowZ = cz * pitch;
   final span = _intersectAabb(
     ox,
     oy,
     oz,
-    dx,
-    dy,
-    dz,
+    invDx,
+    invDy,
+    invDz,
     lowX,
     lowX + 1,
     lowY,
@@ -265,7 +329,6 @@ VoxelHit? _raycastShape(
     lowZ + 1,
     start,
     end,
-    epsilon: 0,
   );
   if (span == null) return null;
 

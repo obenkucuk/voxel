@@ -43,12 +43,7 @@ final class TerrainVisibilityBuilder {
 
   /// Computes the 8 per-section visibility masks for the center chunk in
   /// [scratch] and populates `scratch.sectionFlags`.
-  Uint16List compute(
-    TerrainMesherScratch scratch,
-    List<bool> opaque, {
-    required int topY,
-    List<bool>? skippableOpaque,
-  }) {
+  Uint16List compute(TerrainMesherScratch scratch, Uint8List opaque, {required int topY, Uint8List? skippableOpaque}) {
     final result = Uint16List(8);
     final visited = scratch.visVisited;
     final queue = scratch.visQueue;
@@ -75,9 +70,9 @@ final class TerrainVisibilityBuilder {
             final id = blocks[row + lx];
             if (id != 0) {
               nonAirCount++;
-              if (opaque[id]) {
+              if (opaque[id] != 0) {
                 opaqueCount++;
-                if (skipOpaque[id]) skippableCount++;
+                if (skipOpaque[id] != 0) skippableCount++;
               }
             }
           }
@@ -105,7 +100,7 @@ final class TerrainVisibilityBuilder {
         final sx = idx & 15;
         final sz = (idx >> 4) & 15;
         final sLocalY = idx >> 8;
-        if (opaque[blocks[terrainCellIndex(sx, yBase + sLocalY, sz)]]) continue;
+        if (opaque[blocks[terrainCellIndex(sx, yBase + sLocalY, sz)]] != 0) continue;
 
         visited[word] |= bit;
         var head = 0;
@@ -130,7 +125,7 @@ final class TerrainVisibilityBuilder {
             final next = cur - 1;
             final nw = next >> 5;
             final nb = 1 << (next & 31);
-            if ((visited[nw] & nb) == 0 && !opaque[blocks[terrainCellIndex(cx - 1, yBase + cy, cz)]]) {
+            if ((visited[nw] & nb) == 0 && opaque[blocks[terrainCellIndex(cx - 1, yBase + cy, cz)]] == 0) {
               visited[nw] |= nb;
               queue[tail++] = next;
             }
@@ -139,7 +134,7 @@ final class TerrainVisibilityBuilder {
             final next = cur + 1;
             final nw = next >> 5;
             final nb = 1 << (next & 31);
-            if ((visited[nw] & nb) == 0 && !opaque[blocks[terrainCellIndex(cx + 1, yBase + cy, cz)]]) {
+            if ((visited[nw] & nb) == 0 && opaque[blocks[terrainCellIndex(cx + 1, yBase + cy, cz)]] == 0) {
               visited[nw] |= nb;
               queue[tail++] = next;
             }
@@ -148,7 +143,7 @@ final class TerrainVisibilityBuilder {
             final next = cur - 16;
             final nw = next >> 5;
             final nb = 1 << (next & 31);
-            if ((visited[nw] & nb) == 0 && !opaque[blocks[terrainCellIndex(cx, yBase + cy, cz - 1)]]) {
+            if ((visited[nw] & nb) == 0 && opaque[blocks[terrainCellIndex(cx, yBase + cy, cz - 1)]] == 0) {
               visited[nw] |= nb;
               queue[tail++] = next;
             }
@@ -157,7 +152,7 @@ final class TerrainVisibilityBuilder {
             final next = cur + 16;
             final nw = next >> 5;
             final nb = 1 << (next & 31);
-            if ((visited[nw] & nb) == 0 && !opaque[blocks[terrainCellIndex(cx, yBase + cy, cz + 1)]]) {
+            if ((visited[nw] & nb) == 0 && opaque[blocks[terrainCellIndex(cx, yBase + cy, cz + 1)]] == 0) {
               visited[nw] |= nb;
               queue[tail++] = next;
             }
@@ -166,7 +161,7 @@ final class TerrainVisibilityBuilder {
             final next = cur - 256;
             final nw = next >> 5;
             final nb = 1 << (next & 31);
-            if ((visited[nw] & nb) == 0 && !opaque[blocks[terrainCellIndex(cx, yBase + cy - 1, cz)]]) {
+            if ((visited[nw] & nb) == 0 && opaque[blocks[terrainCellIndex(cx, yBase + cy - 1, cz)]] == 0) {
               visited[nw] |= nb;
               queue[tail++] = next;
             }
@@ -175,7 +170,7 @@ final class TerrainVisibilityBuilder {
             final next = cur + 256;
             final nw = next >> 5;
             final nb = 1 << (next & 31);
-            if ((visited[nw] & nb) == 0 && !opaque[blocks[terrainCellIndex(cx, yBase + cy + 1, cz)]]) {
+            if ((visited[nw] & nb) == 0 && opaque[blocks[terrainCellIndex(cx, yBase + cy + 1, cz)]] == 0) {
               visited[nw] |= nb;
               queue[tail++] = next;
             }

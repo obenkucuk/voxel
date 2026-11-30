@@ -119,12 +119,13 @@ final class VoxelChunk implements VoxelChunkReader {
   Map<int, int>? _sparse = {};
   Uint8List? _indices;
   Uint32List? _direct;
-  List<int>? _palette;
+  Uint32List? _palette;
+  int _paletteLength = 0;
   Map<int, int>? _colorIndices;
   Uint16List? _uses;
   final _freePalette = <int>[];
   int? _uniform;
-  HashMap<int, int>? _durability;
+  Map<int, int>? _durability;
 
   /// Number of occupied non-zero cells in this chunk.
   int count = 0;
@@ -184,20 +185,30 @@ final class VoxelChunk implements VoxelChunkReader {
     if (offset < 0 || offset + voxelChunkVolume > source.length) {
       throw RangeError('Expected $voxelChunkVolume bytes from offset $offset (length ${source.length}).');
     }
+    final first = source[offset];
+    var allSame = true;
+    for (var i = 1; i < voxelChunkVolume; i++) {
+      if (source[offset + i] != first) {
+        allSame = false;
+        break;
+      }
+    }
+    if (allSame) {
+      return first == 0 ? VoxelChunk() : VoxelChunk.uniform(first);
+    }
     final indices = Uint8List(voxelChunkVolume);
     final remap = Uint8List(256);
     final resolved = Uint8List(256)..[0] = 1;
-    final palette = <int>[0];
-    final lookup = <int, int>{0: 0};
+    final paletteBuf = Uint32List(256);
+    var paletteLength = 1;
     final uses = Uint16List(256);
     var count = 0;
     for (var i = 0; i < voxelChunkVolume; i++) {
       final id = source[offset + i];
       var local = remap[id];
       if (resolved[id] == 0) {
-        local = palette.length;
-        palette.add(id);
-        lookup[id] = local;
+        local = paletteLength;
+        paletteBuf[paletteLength++] = id;
         remap[id] = local;
         resolved[id] = 1;
       }
@@ -212,20 +223,158 @@ final class VoxelChunk implements VoxelChunkReader {
       final result = VoxelChunk();
       for (var i = 0; i < voxelChunkVolume; i++) {
         final local = indices[i];
-        if (local != 0) result.set(i, palette[local]);
+        if (local != 0) result.set(i, paletteBuf[local]);
       }
       return result;
     }
-    if (count == voxelChunkVolume && palette.length == 2) {
-      return VoxelChunk.uniform(palette[1]);
+    if (count == voxelChunkVolume && paletteLength == 2) {
+      return VoxelChunk.uniform(paletteBuf[1]);
     }
     return VoxelChunk()
       .._sparse = null
       .._indices = indices
-      .._palette = palette
-      .._colorIndices = lookup
-      .._uses = uses.sublist(0, palette.length)
+      .._palette = (Uint32List(paletteLength)..setRange(0, paletteLength, paletteBuf))
+      .._paletteLength = paletteLength
+      .._uses = uses.sublist(0, paletteLength)
       ..count = count;
+  }
+
+  /// Creates a paletted [VoxelChunk] directly from prevalidated [palette],
+  /// [indices], [uses], and occupied [count], taking ownership of the arrays.
+  factory VoxelChunk.fromRawPalette({
+    required Uint32List palette,
+    required Uint8List indices,
+    required Uint16List uses,
+    required int count,
+  }) {
+    if (palette.length < 2 || palette.length > 256) {
+      throw ArgumentError.value(palette.length, 'palette', 'Expected 2 to 256 entries.');
+    }
+    if (indices.length != voxelChunkVolume) {
+      throw ArgumentError.value(indices.length, 'indices', 'Expected $voxelChunkVolume entries.');
+    }
+    if (uses.length != palette.length) {
+      throw ArgumentError.value(uses.length, 'uses', 'Expected ${palette.length} entries.');
+    }
+    if (count <= 0 || count > voxelChunkVolume) {
+      throw RangeError.range(count, 1, voxelChunkVolume, 'count');
+    }
+    final chunk = VoxelChunk()
+      .._sparse = null
+      .._indices = indices
+      .._palette = palette
+      .._paletteLength = palette.length
+      .._uses = uses
+      ..count = count;
+    for (var i = 1; i < palette.length; i++) {
+      if (uses[i] == 0) {
+        palette[i] = 0;
+        chunk._freePalette.add(i);
+      }
+    }
+    return chunk;
+  }
+
+  /// Creates a direct-storage [VoxelChunk] from 4096 32-bit ARGB [cells],
+  /// taking ownership of the array.
+  factory VoxelChunk.fromDirect(Uint32List cells, {int? count}) {
+    if (cells.length != voxelChunkVolume) {
+      throw ArgumentError.value(cells.length, 'cells', 'Expected $voxelChunkVolume entries.');
+    }
+    int resolvedCount;
+    if (count != null) {
+      if (count < 0 || count > voxelChunkVolume) {
+        throw RangeError.range(count, 0, voxelChunkVolume, 'count');
+      }
+      resolvedCount = count;
+    } else {
+      resolvedCount = 0;
+      for (var i = 0; i < voxelChunkVolume; i++) {
+        if (cells[i] != 0) resolvedCount++;
+      }
+    }
+    if (resolvedCount == 0) return VoxelChunk();
+    return VoxelChunk()
+      .._sparse = null
+      .._direct = cells
+      ..count = resolvedCount;
+  }
+
+  /// Decodes wire-format [bytes] produced by [snapshotBytes] into an independent
+  /// mutable [VoxelChunk], preserving sparse order and palette slots.
+  factory VoxelChunk.fromSnapshotBytes(Uint8List bytes) {
+    if (bytes.length < 12 || (bytes.length & 3) != 0) {
+      throw const FormatException('Invalid chunk snapshot size.');
+    }
+    final aligned = (bytes.offsetInBytes & 3) == 0 ? bytes : Uint8List.fromList(bytes);
+    final words = Uint32List.view(aligned.buffer, aligned.offsetInBytes, aligned.length >> 2);
+    if (words[0] >= VoxelStorageMode.values.length) {
+      throw const FormatException('Unknown chunk snapshot mode.');
+    }
+    final mode = VoxelStorageMode.values[words[0]];
+    final aux = words[1];
+    final count = words[2];
+    final expected =
+        12 +
+        switch (mode) {
+          VoxelStorageMode.sparse => aux * 8,
+          VoxelStorageMode.palette => aux * 4 + voxelChunkVolume,
+          VoxelStorageMode.direct => voxelChunkVolume * 4,
+          _ => 0,
+        };
+    if (aligned.length != expected ||
+        count > voxelChunkVolume ||
+        (mode == VoxelStorageMode.palette && (aux < 1 || aux > 256))) {
+      throw const FormatException('Invalid chunk snapshot payload.');
+    }
+    switch (mode) {
+      case VoxelStorageMode.empty:
+        return VoxelChunk();
+      case VoxelStorageMode.uniform:
+        return VoxelChunk.uniform(aux);
+      case VoxelStorageMode.sparse:
+        final sparse = <int, int>{};
+        for (var i = 3; i < words.length; i += 2) {
+          final index = words[i];
+          if (index >= voxelChunkVolume) {
+            throw const FormatException('Invalid sparse cell index.');
+          }
+          sparse[index] = words[i + 1];
+        }
+        return VoxelChunk()
+          .._sparse = sparse
+          ..count = count;
+      case VoxelStorageMode.palette:
+        final palette = Uint32List.fromList(Uint32List.sublistView(words, 3, 3 + aux));
+        final indices = Uint8List.fromList(Uint8List.sublistView(aligned, 12 + aux * 4));
+        final uses = Uint16List(aux);
+        for (var i = 0; i < indices.length; i++) {
+          final slot = indices[i];
+          if (slot >= aux) {
+            throw const FormatException('Invalid palette index.');
+          }
+          uses[slot]++;
+        }
+        final result = VoxelChunk()
+          .._sparse = null
+          .._indices = indices
+          .._palette = palette
+          .._paletteLength = aux
+          .._uses = uses
+          ..count = count;
+        for (var i = 1; i < aux; i++) {
+          if (uses[i] == 0) {
+            palette[i] = 0;
+            result._freePalette.add(i);
+          }
+        }
+        return result;
+      case VoxelStorageMode.direct:
+        return VoxelChunk()
+          .._sparse = null
+          .._direct = Uint32List.fromList(Uint32List.sublistView(words, 3))
+          ..count = count;
+    }
   }
 
   /// Portable compiled-asset storage; owns all decoded mutable buffers.
@@ -261,29 +410,40 @@ final class VoxelChunk implements VoxelChunkReader {
     if (mode != 3 || aux < 2 || aux > 256 || count <= 48 || bytes.length != 12 + aux * 4 + voxelChunkVolume) {
       throw const FormatException('Palette');
     }
-    final palette = <int>[], lookup = <int, int>{};
+    final palette = Uint32List(aux);
+    final seen = aux > 16 ? HashSet<int>() : null;
     for (var i = 0; i < aux; i++) {
       final color = word(12 + i * 4);
-      if ((i == 0 ? color != 0 : !opaque(color)) || lookup.containsKey(color)) {
+      if (i == 0 ? color != 0 : !opaque(color)) {
         throw const FormatException('Palette color');
       }
-      lookup[color] = i;
-      palette.add(color);
+      if (seen != null) {
+        if (!seen.add(color)) throw const FormatException('Palette color');
+      } else {
+        for (var j = 0; j < i; j++) {
+          if (palette[j] == color) throw const FormatException('Palette color');
+        }
+      }
+      palette[i] = color;
     }
     final indices = Uint8List.fromList(Uint8List.sublistView(bytes, 12 + aux * 4));
     final uses = Uint16List(aux);
-    for (final index in indices) {
+    for (var i = 0; i < indices.length; i++) {
+      final index = indices[i];
       if (index >= aux) throw const FormatException('Palette index');
       uses[index]++;
     }
-    if (voxelChunkVolume - uses[0] != count || uses.skip(1).contains(0)) {
+    if (voxelChunkVolume - uses[0] != count) {
       throw const FormatException('Palette occupancy');
+    }
+    for (var i = 1; i < aux; i++) {
+      if (uses[i] == 0) throw const FormatException('Palette occupancy');
     }
     return VoxelChunk()
       .._sparse = null
       .._indices = indices
       .._palette = palette
-      .._colorIndices = lookup
+      .._paletteLength = aux
       .._uses = uses
       ..count = count;
   }
@@ -323,7 +483,9 @@ final class VoxelChunk implements VoxelChunkReader {
     }
     final indices = Uint8List(voxelChunkVolume);
     final remap = Uint8List(256), resolved = Uint8List(256)..[0] = 1;
-    final palette = <int>[0], lookup = <int, int>{0: 0};
+    final paletteBuf = Uint32List(256);
+    var paletteLength = 1;
+    final lookup = HashMap<int, int>()..[0] = 0;
     final uses = Uint16List(256);
     var count = 0;
     for (var i = 0; i < voxelChunkVolume; i++) {
@@ -331,10 +493,13 @@ final class VoxelChunk implements VoxelChunkReader {
       var local = remap[global];
       if (resolved[global] == 0) {
         final color = colors[global];
-        local = lookup.putIfAbsent(color, () {
-          palette.add(color);
-          return palette.length - 1;
-        });
+        var existing = lookup[color];
+        if (existing == null) {
+          existing = paletteLength;
+          paletteBuf[paletteLength++] = color;
+          lookup[color] = existing;
+        }
+        local = existing;
         remap[global] = local;
         resolved[global] = 1;
       }
@@ -345,19 +510,19 @@ final class VoxelChunk implements VoxelChunkReader {
     if (count <= 48) {
       final result = VoxelChunk();
       for (var i = 0; i < voxelChunkVolume; i++) {
-        if (indices[i] != 0) result.set(i, palette[indices[i]]);
+        if (indices[i] != 0) result.set(i, paletteBuf[indices[i]]);
       }
       return result;
     }
-    if (count == voxelChunkVolume && palette.length == 2) {
-      return VoxelChunk.uniform(palette[1]);
+    if (count == voxelChunkVolume && paletteLength == 2) {
+      return VoxelChunk.uniform(paletteBuf[1]);
     }
     return VoxelChunk()
       .._sparse = null
       .._indices = indices
-      .._palette = palette
-      .._colorIndices = lookup
-      .._uses = uses.sublist(0, palette.length)
+      .._palette = (Uint32List(paletteLength)..setRange(0, paletteLength, paletteBuf))
+      .._paletteLength = paletteLength
+      .._uses = uses.sublist(0, paletteLength)
       ..count = count;
   }
 
@@ -366,11 +531,12 @@ final class VoxelChunk implements VoxelChunkReader {
     : _sparse = source._sparse == null ? null : Map.of(source._sparse!),
       _indices = source._indices == null ? null : Uint8List.fromList(source._indices!),
       _direct = source._direct == null ? null : Uint32List.fromList(source._direct!),
-      _palette = source._palette == null ? null : List.of(source._palette!),
-      _colorIndices = source._colorIndices == null ? null : Map.of(source._colorIndices!),
+      _palette = source._palette == null ? null : Uint32List.fromList(source._palette!),
+      _paletteLength = source._paletteLength,
+      _colorIndices = null,
       _uses = source._uses == null ? null : Uint16List.fromList(source._uses!),
       _uniform = source._uniform,
-      _durability = source._durability == null ? null : HashMap<int, int>.of(source._durability!),
+      _durability = source._durability == null ? null : Map<int, int>.of(source._durability!),
       count = source.count,
       revision = source.revision {
     _freePalette.addAll(source._freePalette);
@@ -405,7 +571,7 @@ final class VoxelChunk implements VoxelChunkReader {
       ? 4
       : _sparse != null
       ? _sparse!.length * 8
-      : _direct?.lengthInBytes ?? (_indices!.lengthInBytes + _palette!.length * 4 + _uses!.lengthInBytes);
+      : _direct?.lengthInBytes ?? (_indices!.lengthInBytes + _paletteLength * 4 + _uses!.lengthInBytes);
 
   /// Whether this chunk contains any per-cell durability overrides above one.
   bool get hasDurabilityOverrides => _durability != null;
@@ -428,7 +594,7 @@ final class VoxelChunk implements VoxelChunkReader {
   /// Values `> 1` store an explicit override; values `<= 1` clear any override.
   void setDurabilityOverride(int localIndex, int value) {
     if (value > 1) {
-      (_durability ??= HashMap<int, int>())[localIndex] = value;
+      (_durability ??= <int, int>{})[localIndex] = value;
     } else {
       _durability?.remove(localIndex);
       if (_durability?.isEmpty ?? false) _durability = null;
@@ -501,36 +667,45 @@ final class VoxelChunk implements VoxelChunkReader {
     } else if (_direct != null) {
       _direct![index] = color;
     } else {
-      final palette = _palette!;
+      var palette = _palette!;
       var uses = _uses!;
+      final colorIndices = _ensureColorIndices();
       final oldIndex = _indices![index];
       uses[oldIndex]--;
       if (oldIndex != 0 && uses[oldIndex] == 0) {
-        _colorIndices!.remove(palette[oldIndex]);
+        colorIndices.remove(palette[oldIndex]);
+        palette[oldIndex] = 0;
         _freePalette.add(oldIndex);
       }
-      var next = _colorIndices![color];
+      var next = colorIndices[color];
       if (next == null) {
         if (_freePalette.isNotEmpty) {
           next = _freePalette.removeLast();
           palette[next] = color;
-        } else if (palette.length < 256) {
-          next = palette.length;
-          palette.add(color);
+        } else if (_paletteLength < 256) {
+          next = _paletteLength;
+          if (next == palette.length) {
+            final nextCap = (palette.length * 2).clamp(16, 256);
+            palette = Uint32List(nextCap)..setRange(0, next, palette);
+            _palette = palette;
+          }
+          palette[next] = color;
+          _paletteLength = next + 1;
         } else {
           final direct = Uint32List(voxelChunkVolume);
+          final indices = _indices!;
           for (var i = 0; i < direct.length; i++) {
-            direct[i] = palette[_indices![i]];
+            direct[i] = palette[indices[i]];
           }
           direct[index] = color;
           _dropPalette();
           _direct = direct;
           return true;
         }
-        _colorIndices![color] = next;
+        colorIndices[color] = next;
       }
       if (next >= uses.length) {
-        uses = Uint16List((uses.length * 2).clamp(2, 256))..setAll(0, uses);
+        uses = Uint16List((uses.length * 2).clamp(16, 256))..setAll(0, uses);
         _uses = uses;
       }
       _indices![index] = next;
@@ -539,43 +714,74 @@ final class VoxelChunk implements VoxelChunkReader {
     return true;
   }
 
+  Map<int, int> _ensureColorIndices() {
+    final existing = _colorIndices;
+    if (existing != null) return existing;
+    final map = _colorIndices = <int, int>{};
+    final palette = _palette!;
+    final uses = _uses!;
+    for (var i = 0; i < _paletteLength; i++) {
+      final c = palette[i];
+      if (i == 0 || (c != 0 && uses[i] != 0)) {
+        map[c] = i;
+      }
+    }
+    return map;
+  }
+
   void _expandUniform() {
     final color = _uniform!;
     _uniform = null;
     _indices = Uint8List(voxelChunkVolume);
-    _palette = [0, if (color != 0) color];
-    _colorIndices = {0: 0, if (color != 0) color: 1};
-    _uses = Uint16List(2);
+    final palette = _palette = Uint32List(16);
+    final uses = _uses = Uint16List(16);
+    _colorIndices = null;
     if (color == 0) {
-      _uses![0] = voxelChunkVolume;
+      _paletteLength = 1;
+      uses[0] = voxelChunkVolume;
     } else {
+      _paletteLength = 2;
+      palette[1] = color;
       _indices!.fillRange(0, voxelChunkVolume, 1);
-      _uses![1] = voxelChunkVolume;
+      uses[1] = voxelChunkVolume;
     }
   }
 
   void _promoteSparse() {
     final sparse = _sparse!;
     _sparse = null;
-    _indices = Uint8List(voxelChunkVolume);
-    _palette = [0];
-    _colorIndices = {0: 0};
+    final indices = _indices = Uint8List(voxelChunkVolume);
+    var palette = Uint32List(16);
+    var paletteLength = 1;
+    final colorIndices = <int, int>{0: 0};
     for (final entry in sparse.entries) {
-      final i = _colorIndices!.putIfAbsent(entry.value, () {
-        _palette!.add(entry.value);
-        return _palette!.length - 1;
-      });
-      _indices![entry.key] = i;
+      final color = entry.value;
+      var slot = colorIndices[color];
+      if (slot == null) {
+        slot = paletteLength;
+        if (slot == palette.length) {
+          final nextCap = (palette.length * 2).clamp(16, 256);
+          palette = Uint32List(nextCap)..setRange(0, slot, palette);
+        }
+        palette[slot] = color;
+        paletteLength++;
+        colorIndices[color] = slot;
+      }
+      indices[entry.key] = slot;
     }
-    _uses = Uint16List(_palette!.length)..[0] = voxelChunkVolume - sparse.length;
+    _palette = palette;
+    _paletteLength = paletteLength;
+    _colorIndices = colorIndices;
+    final uses = _uses = Uint16List(palette.length)..[0] = voxelChunkVolume - sparse.length;
     for (final key in sparse.keys) {
-      _uses![_indices![key]]++;
+      uses[indices[key]]++;
     }
   }
 
   void _dropPalette() {
     _indices = null;
     _palette = null;
+    _paletteLength = 0;
     _colorIndices = null;
     _uses = null;
     _freePalette.clear();
@@ -610,43 +816,52 @@ final class VoxelChunk implements VoxelChunkReader {
       return;
     }
     if (_direct == null) {
-      if (count == voxelChunkVolume && _colorIndices!.length == 2) {
+      final liveCount = _paletteLength - _freePalette.length;
+      if (count == voxelChunkVolume && liveCount == 2) {
         final color = get(0);
         _dropPalette();
         _uniform = color;
         revision++;
       } else if (_freePalette.isNotEmpty) {
-        final remap = Uint8List(_palette!.length);
-        final palette = <int>[0], lookup = <int, int>{0: 0};
-        final uses = Uint16List(_colorIndices!.length)..[0] = _uses![0];
-        for (var i = 1; i < _palette!.length; i++) {
-          if (_uses![i] == 0) continue;
-          final slot = palette.length;
+        final oldPalette = _palette!;
+        final oldUses = _uses!;
+        final remap = Uint8List(_paletteLength);
+        final palette = Uint32List(liveCount);
+        final uses = Uint16List(liveCount)..[0] = oldUses[0];
+        var slot = 1;
+        for (var i = 1; i < _paletteLength; i++) {
+          if (oldUses[i] == 0) continue;
           remap[i] = slot;
-          palette.add(_palette![i]);
-          lookup[_palette![i]] = slot;
-          uses[slot] = _uses![i];
+          palette[slot] = oldPalette[i];
+          uses[slot] = oldUses[i];
+          slot++;
         }
+        final indices = _indices!;
         for (var i = 0; i < voxelChunkVolume; i++) {
-          _indices![i] = remap[_indices![i]];
+          indices[i] = remap[indices[i]];
         }
         _palette = palette;
-        _colorIndices = lookup;
+        _paletteLength = liveCount;
+        _colorIndices = null;
         _uses = uses;
         _freePalette.clear();
         revision++;
       }
       return;
     }
-    final palette = <int>[0], lookup = <int, int>{0: 0};
+    final direct = _direct!;
+    final paletteBuf = Uint32List(256);
+    var paletteLength = 1;
+    final lookup = HashMap<int, int>()..[0] = 0;
     final indices = Uint8List(voxelChunkVolume), uses = Uint16List(256);
     for (var i = 0; i < voxelChunkVolume; i++) {
-      final color = _direct![i];
+      final color = direct[i];
       var slot = lookup[color];
       if (slot == null) {
-        if (palette.length == 256) return; // Still genuinely needs direct ARGB.
-        slot = palette.length;
-        palette.add(color);
+        if (paletteLength == 256) return; // Still genuinely needs direct ARGB.
+        slot = paletteLength;
+        paletteBuf[slot] = color;
+        paletteLength++;
         lookup[color] = slot;
       }
       indices[i] = slot;
@@ -654,13 +869,14 @@ final class VoxelChunk implements VoxelChunkReader {
     }
     _direct = null;
     revision++;
-    if (count == voxelChunkVolume && palette.length == 2) {
-      _uniform = palette[1];
+    if (count == voxelChunkVolume && paletteLength == 2) {
+      _uniform = paletteBuf[1];
     } else {
-      _palette = palette;
-      _colorIndices = lookup;
+      _palette = Uint32List(paletteLength)..setRange(0, paletteLength, paletteBuf);
+      _paletteLength = paletteLength;
+      _colorIndices = null;
       _indices = indices;
-      _uses = uses.sublist(0, palette.length);
+      _uses = uses.sublist(0, paletteLength);
     }
   }
 
@@ -671,7 +887,7 @@ final class VoxelChunk implements VoxelChunkReader {
     final aux = switch (mode) {
       VoxelStorageMode.uniform => _uniform!,
       VoxelStorageMode.sparse => _sparse!.length,
-      VoxelStorageMode.palette => _palette!.length,
+      VoxelStorageMode.palette => _paletteLength,
       _ => 0,
     };
     final size =

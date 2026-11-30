@@ -275,7 +275,7 @@ class VoxelWorkerPool {
   /// using per-worker delta chunk caching and zero-copy typed-list unpacking.
   /// Callers can cancel the returned [ValueTask] if a newer scan supersedes it.
   ValueTask<VisibilityScanResult> scheduleScanVisibility({
-    required VoxelModel model,
+    required VoxelGridReader model,
     VoxelGridReader? overlay,
     required int resolution,
     required double ox,
@@ -318,7 +318,7 @@ class VoxelWorkerPool {
   /// Offloads a full shooting-visibility raycast grid to a background Squadron worker
   /// using per-worker delta chunk caching and zero-copy typed-list unpacking.
   Future<VisibilityScanResult> scanVisibility({
-    required VoxelModel model,
+    required VoxelGridReader model,
     VoxelGridReader? overlay,
     required int resolution,
     required double ox,
@@ -463,84 +463,99 @@ class _Pool extends WorkerPool<_Worker> {
   Future<T> executeTracked<T>(Future<T> Function(_Worker worker) fn) => scheduleTracked(fn).task.value;
 }
 
-class _ScanModelMirror {
+final class _ScanModelMirror {
   int _width = -1, _height = -1, _depth = -1;
   final _chunks = <ChunkKey, ({VoxelChunk source, int revision})>{};
+  VoxelModel? _lastModel;
+  int _lastRevision = -1;
+  VoxelMaskGrid? _lastMask;
 
   void reset() {
     _width = -1;
     _height = -1;
     _depth = -1;
     _chunks.clear();
-  }
-
-  List<Object> encodeDelta(VoxelModel model) {
-    final fullReset = _width != model.width || _height != model.height || _depth != model.depth;
-    if (fullReset) {
-      _width = model.width;
-      _height = model.height;
-      _depth = model.depth;
-      _chunks.clear();
-    }
-    final removed = <List<int>>[];
-    if (!fullReset && _chunks.isNotEmpty) {
-      for (final key in _chunks.keys) {
-        if (model.chunkReader(key) == null) {
-          removed.add(encodeChunkKey(key));
-        }
-      }
-      if (removed.isNotEmpty) {
-        for (final key in removed) {
-          _chunks.remove(decodeChunkKey(key));
-        }
-      }
-    }
-    final updates = <List<Object>>[];
-    for (final key in model.chunkKeys) {
-      final chunk = model.chunkReader(key) as VoxelChunk;
-      final prev = _chunks[key];
-      if (prev == null || !identical(prev.source, chunk) || prev.revision != chunk.revision) {
-        updates.add([key.x, key.y, key.z, packBytes(chunk.snapshotBytes())]);
-        _chunks[key] = (source: chunk, revision: chunk.revision);
-      }
-    }
-    return [fullReset, model.width, model.height, model.depth, removed, updates];
-  }
-}
-
-final class _ScanOverlayMirror {
-  final _modelMirror = _ScanModelMirror();
-  VoxelMaskGrid? _lastMask;
-
-  void reset() {
-    _modelMirror.reset();
+    _lastModel = null;
+    _lastRevision = -1;
     _lastMask = null;
   }
 
-  List<Object>? encodeOverlay(VoxelGridReader? overlay) {
-    if (overlay == null) {
+  List<Object>? encode(VoxelGridReader? grid) {
+    if (grid == null) {
       reset();
       return null;
     }
-    if (overlay is VoxelMaskGrid) {
-      _modelMirror.reset();
-      if (identical(_lastMask, overlay)) {
+    if (grid is VoxelMaskGrid) {
+      _width = -1;
+      _height = -1;
+      _depth = -1;
+      _chunks.clear();
+      _lastModel = null;
+      _lastRevision = -1;
+      if (identical(_lastMask, grid)) {
         return const [0];
       }
-      _lastMask = overlay;
+      _lastMask = grid;
       final chunks = <List<Object>>[];
-      for (final chunk in overlay.chunks) {
+      for (final chunk in grid.chunks) {
         final bits = chunk.bits;
         final bytes = Uint8List.view(bits.buffer, bits.offsetInBytes, bits.lengthInBytes);
         chunks.add([chunk.cx, chunk.cy, chunk.cz, packBytes(bytes), chunk.subMask[0], chunk.subMask[1]]);
       }
-      return [1, overlay.width, overlay.height, overlay.depth, chunks];
+      return [1, grid.width, grid.height, grid.depth, chunks];
     }
-    if (overlay is VoxelModel) {
+    if (grid is VoxelModel) {
       _lastMask = null;
-      return _modelMirror.encodeDelta(overlay);
+      final fullReset = _width != grid.width || _height != grid.height || _depth != grid.depth;
+      if (!fullReset && identical(_lastModel, grid) && _lastRevision == grid.revision) {
+        return const [0];
+      }
+      if (fullReset) {
+        _width = grid.width;
+        _height = grid.height;
+        _depth = grid.depth;
+        _chunks.clear();
+      }
+      _lastModel = grid;
+      _lastRevision = grid.revision;
+      final removed = <List<int>>[];
+      if (!fullReset && _chunks.isNotEmpty) {
+        for (final key in _chunks.keys) {
+          if (grid.chunkReader(key) == null) {
+            removed.add(encodeChunkKey(key));
+          }
+        }
+        if (removed.isNotEmpty) {
+          for (final key in removed) {
+            _chunks.remove(decodeChunkKey(key));
+          }
+        }
+      }
+      final updates = <List<Object?>>[];
+      for (final key in grid.chunkKeys) {
+        final chunk = grid.chunkReader(key) as VoxelChunk;
+        final prev = _chunks[key];
+        if (chunk.count == 0) {
+          if (prev != null) {
+            removed.add(encodeChunkKey(key));
+            _chunks.remove(key);
+          }
+          continue;
+        }
+        if (prev == null || !identical(prev.source, chunk) || prev.revision != chunk.revision) {
+          if (chunk.isFullySolid) {
+            updates.add([key.x, key.y, key.z, null, 0, 0]);
+          } else {
+            final occ = chunk.occupancy!;
+            final bytes = Uint8List.view(occ.cells.buffer, occ.cells.offsetInBytes, occ.cells.lengthInBytes);
+            updates.add([key.x, key.y, key.z, packBytes(bytes), occ.coarse4[0], occ.coarse4[1]]);
+          }
+          _chunks[key] = (source: chunk, revision: chunk.revision);
+        }
+      }
+      return [2, fullReset, grid.width, grid.height, grid.depth, removed, updates];
     }
-    throw UnsupportedError('Unsupported visibility scan overlay type: ${overlay.runtimeType}');
+    throw UnsupportedError('Unsupported visibility scan grid type: ${grid.runtimeType}');
   }
 }
 
@@ -551,13 +566,13 @@ class _Worker extends Worker {
   final _transfers = <int, ({int bytes, int copied, int hits})>{};
   final _submitMicros = <int, int>{}, _replyMicros = <int, int>{};
   final _scanModelMirror = _ScanModelMirror();
-  final _scanOverlayMirror = _ScanOverlayMirror();
+  final _scanOverlayMirror = _ScanModelMirror();
 
   @override
   List<Object?>? getStartArgs() => null;
 
   Future<VisibilityScanResult> scanVisibility({
-    required VoxelModel model,
+    required VoxelGridReader model,
     VoxelGridReader? overlay,
     required int resolution,
     required double ox,
@@ -573,10 +588,19 @@ class _Worker extends Worker {
     required double uy,
     required double uz,
   }) async {
-    final modelRevision = model.revision;
-    final chunkCount = model.chunkCount;
-    final modelPayload = _scanModelMirror.encodeDelta(model);
-    final overlayPayload = _scanOverlayMirror.encodeOverlay(overlay);
+    final int modelRevision;
+    final int chunkCount;
+    if (model is VoxelModel) {
+      modelRevision = model.revision;
+      chunkCount = model.chunkCount;
+    } else if (model is VoxelMaskGrid) {
+      modelRevision = 0;
+      chunkCount = model.chunks.length;
+    } else {
+      throw UnsupportedError('Unsupported visibility scan model type: ${model.runtimeType}');
+    }
+    final modelPayload = _scanModelMirror.encode(model)!;
+    final overlayPayload = _scanOverlayMirror.encode(overlay);
     try {
       final reply = await send(
         VoxelWorkerCommand.visibilityScan,
