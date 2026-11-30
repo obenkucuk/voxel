@@ -153,23 +153,29 @@ List<VoxelMeshPart> _meshRoundedRegionCached(VoxelMeshJob job, _CompositeScratch
   final slices = cache.roundedSlices;
   final dirtySlices = cache.dirtyRoundedSlices;
   final source = cache.source;
+  final rowOcc = cache.rowOcc;
   final sliceBuf = scratch._roundedSliceBuf;
   final renderColors = job.renderColors;
   final hasRenderColors = renderColors.isNotEmpty;
   final isValid = cache.valid;
+  final xMask = maxX >= 32 ? 0xFFFFFFFF : (1 << maxX) - 1;
 
   var totalFloats = 0;
   for (var y = 0; y < maxY; y++) {
     if (!isValid || dirtySlices[y] != 0) {
       var cursor = 0;
       final yOff = y << 10;
+      final rowBase = y << 5;
       final posY = y << 5;
       for (var z = 0; z < maxZ; z++) {
+        var bits = rowOcc[rowBase | z] & xMask;
+        if (bits == 0) continue;
         final rowOff = yOff | (z << 5);
         final posYZ = posY | (z << 10);
-        for (var x = 0; x < maxX; x++) {
+        while (bits != 0) {
+          final x = ctz32(bits);
+          bits &= bits - 1;
           final color = source[rowOff | x];
-          if (color == 0) continue;
           final outColor = hasRenderColors ? (renderColors[color] ?? color) : color;
           sliceBuf[cursor] = (posYZ | x).toDouble();
           sliceBuf[cursor + 1] = _unitRoundedSize;

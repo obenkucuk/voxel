@@ -132,6 +132,13 @@ final class VoxelChunk implements VoxelChunkReader {
 
   /// Monotonically increasing mutation counter for this chunk.
   int revision = 0;
+  int _colorWriteRevision = 0;
+
+  /// Monotonically increasing counter incremented only when a non-zero color is
+  /// written to a cell (remapping/removals to `0` or `compact()` leave it
+  /// unchanged).
+  int get colorWriteRevision => _colorWriteRevision;
+
   VoxelChunkOccupancy? _occupancy;
   Uint8List? _coarse4Counts;
 
@@ -538,7 +545,8 @@ final class VoxelChunk implements VoxelChunkReader {
       _uniform = source._uniform,
       _durability = source._durability == null ? null : Map<int, int>.of(source._durability!),
       count = source.count,
-      revision = source.revision {
+      revision = source.revision,
+      _colorWriteRevision = source._colorWriteRevision {
     _freePalette.addAll(source._freePalette);
   }
 
@@ -622,6 +630,7 @@ final class VoxelChunk implements VoxelChunkReader {
     final previous = get(index);
     if (previous == color) return false;
     revision++;
+    if (color != 0) _colorWriteRevision++;
     if (_uniform != null) _expandUniform();
     if (previous == 0) {
       count++;

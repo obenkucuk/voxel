@@ -1,3 +1,6 @@
+import 'dart:math';
+import 'dart:typed_data';
+
 import 'package:test/test.dart';
 import 'package:voxel_engine/core.dart';
 import 'package:voxel_engine/meshing.dart';
@@ -122,5 +125,83 @@ void main() {
       meshVoxelRegion(VoxelMeshJob(region: _interior, chunks: solid, width: 96, height: 96, depth: 96, rounded: false)),
       isEmpty,
     );
+  });
+
+  test('transpose32x32 matches scalar bit-by-bit reference across edge and random matrices', () {
+    void checkTranspose(Uint32List input, String label) {
+      final expected = Uint32List(32);
+      for (var r = 0; r < 32; r++) {
+        final word = input[r];
+        for (var c = 0; c < 32; c++) {
+          if ((word & (1 << c)) != 0) {
+            expected[c] |= 1 << r;
+          }
+        }
+      }
+      final actual = Uint32List.fromList(input);
+      transpose32x32(actual);
+      expect(actual, expected, reason: label);
+    }
+
+    for (final (r, c) in const [(0, 0), (0, 31), (31, 0), (31, 31), (13, 27), (27, 13)]) {
+      final m = Uint32List(32)..[r] = 1 << c;
+      checkTranspose(m, 'corner ($r, $c)');
+    }
+    checkTranspose(Uint32List.fromList(List<int>.generate(32, (r) => 1 << r)), 'identity');
+    checkTranspose(
+      Uint32List.fromList(List<int>.generate(32, (r) => r.isEven ? 0x55555555 : 0xAAAAAAAA)),
+      'checkerboard',
+    );
+    final rng = Random(918273);
+    for (var trial = 0; trial < 20; trial++) {
+      final m = Uint32List.fromList(List<int>.generate(32, (_) => (rng.nextInt(1 << 16) << 16) | rng.nextInt(1 << 16)));
+      checkTranspose(m, 'random trial $trial');
+    }
+  });
+
+  test('sharp direct occupancy and rounded LOD steps handle partial unaligned bounds', () {
+    for (final (w, h, d) in const [(31, 17, 35), (32, 32, 32), (35, 35, 17)]) {
+      final model = VoxelModel(width: w, height: h, depth: d);
+      for (var y = 0; y < h; y++) {
+        for (var z = 0; z < d; z++) {
+          for (var x = 0; x < w; x++) {
+            if ((x * 13 + y * 5 + z * 17) % 7 == 0) continue;
+            model.setBlock(x, y, z, (x + y + z).isEven ? 0xFF22AA66 : 0xFFDD4422);
+          }
+        }
+      }
+      final regionCountX = (w + voxelRegionSize - 1) >> 5;
+      final regionCountY = (h + voxelRegionSize - 1) >> 5;
+      final regionCountZ = (d + voxelRegionSize - 1) >> 5;
+
+      for (final step in const [1, 4, 16]) {
+        var sharpQuads = 0;
+        var roundedCubes = 0;
+        for (var ry = 0; ry < regionCountY; ry++) {
+          for (var rz = 0; rz < regionCountZ; rz++) {
+            for (var rx = 0; rx < regionCountX; rx++) {
+              final region = (x: rx, y: ry, z: rz);
+              final chunks = model.regionChunks(region, voxelRegionSize);
+              final sharp = meshVoxelRegion(
+                VoxelMeshJob(region: region, chunks: chunks, width: w, height: h, depth: d, step: step, rounded: false),
+              );
+              for (final p in sharp) {
+                expect(p.kind, VoxelMeshKind.faces);
+                sharpQuads += p.records.length ~/ 3;
+              }
+              final rounded = meshVoxelRegion(
+                VoxelMeshJob(region: region, chunks: chunks, width: w, height: h, depth: d, step: step, rounded: true),
+              );
+              for (final p in rounded) {
+                expect(p.kind, VoxelMeshKind.roundedCubes);
+                roundedCubes += p.records.length ~/ 3;
+              }
+            }
+          }
+        }
+        expect(sharpQuads, greaterThan(0), reason: '($w,$h,$d) step=$step sharp');
+        expect(roundedCubes, greaterThan(0), reason: '($w,$h,$d) step=$step rounded');
+      }
+    }
   });
 }

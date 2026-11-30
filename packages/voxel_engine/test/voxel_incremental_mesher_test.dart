@@ -163,6 +163,52 @@ void main() {
       expect(actual2[i].records, expected1[i].records);
     }
   });
+
+  test('colorWriteRevision drives removal-only fast path including uniform-to-palette transitions', () {
+    final model = VoxelModel(width: 32, height: 16, depth: 16);
+    for (var y = 0; y < 16; y++) {
+      for (var z = 0; z < 16; z++) {
+        for (var x = 0; x < 16; x++) {
+          model.setBlock(x, y, z, red);
+        }
+      }
+    }
+    model.compact();
+    final chunk0 = model.chunkReader((x: 0, y: 0, z: 0))! as VoxelChunk;
+    expect(chunk0.storageMode, VoxelStorageMode.uniform);
+    final revAfterCompact = chunk0.colorWriteRevision;
+
+    final mesher = VoxelMesher();
+    // Warm up recent tracking and populate cache while chunk 0 is uniform.
+    same(mesher, job(model));
+    same(mesher, job(model));
+
+    // 1. Single-cell removal from a uniform chunk transitions it to palette without incrementing colorWriteRevision.
+    model.setBlock(5, 6, 7, 0);
+    expect(chunk0.storageMode, VoxelStorageMode.palette);
+    expect(chunk0.colorWriteRevision, revAfterCompact);
+    same(mesher, job(model));
+
+    // 2. Subsequent single-cell removal uses removalsOnly fast path cleanly.
+    model.setBlock(8, 9, 10, 0);
+    expect(chunk0.colorWriteRevision, revAfterCompact);
+    same(mesher, job(model));
+
+    // 3. Single-cell repaint increments colorWriteRevision and preserves byte-exact output.
+    model.setBlock(4, 6, 7, blue);
+    expect(chunk0.colorWriteRevision, revAfterCompact + 1);
+    same(mesher, job(model));
+
+    // 4. Single-cell placement increments colorWriteRevision and preserves byte-exact output.
+    model.setBlock(5, 6, 7, red);
+    expect(chunk0.colorWriteRevision, revAfterCompact + 2);
+    same(mesher, job(model));
+
+    // compact() must not alter colorWriteRevision.
+    model.compact();
+    expect(chunk0.colorWriteRevision, revAfterCompact + 2);
+    expect(mesher.measurementStats['mesherIncrementalUpdates'], greaterThanOrEqualTo(4));
+  });
 }
 
 final class _CountingChunkReader implements VoxelChunkReader {

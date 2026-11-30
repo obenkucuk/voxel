@@ -124,7 +124,8 @@ final class _RegionMeshCache {
       roundedSlices = List<Float32List>.filled(voxelRegionSize, _emptySlice),
       dirtyRoundedSlices = Uint8List(voxelRegionSize),
       _cachedChunks = List<VoxelChunkReader?>.filled(8, null),
-      _cachedRevs = Int32List(8)..fillRange(0, 8, _revUninitialized);
+      _cachedRevs = Int32List(8)..fillRange(0, 8, _revUninitialized),
+      _cachedColorRevs = Int32List(8)..fillRange(0, 8, _revUninitialized);
 
   static final Float32List _emptySlice = Float32List(0);
   static const int _revEmpty = -1;
@@ -136,10 +137,14 @@ final class _RegionMeshCache {
 
   /// Core `32×32×32` block colors indexed by `x | (z << 5) | (y << 10)`.
   final source = Uint32List(voxelRegionSize * voxelRegionSize * voxelRegionSize);
+
+  /// Core `32×32` X-occupancy bitmasks indexed by `(y << 5) | z`.
+  final rowOcc = Uint32List(voxelRegionSize * voxelRegionSize);
   final List<Float32List> roundedSlices;
   final Uint8List dirtyRoundedSlices;
   final List<VoxelChunkReader?> _cachedChunks;
   final Int32List _cachedRevs;
+  final Int32List _cachedColorRevs;
   bool valid = false, lastIncremental = false;
   int rebuiltSlices = 0;
 
@@ -152,7 +157,8 @@ final class _RegionMeshCache {
       ((colors.isEmpty && job.renderColors.isEmpty) || const MapEquality<int, int>().equals(colors, job.renderColors));
 
   int get bytes {
-    var total = source.lengthInBytes + dirtyRoundedSlices.lengthInBytes + voxelRegionSize * 8 + 256;
+    var total =
+        source.lengthInBytes + rowOcc.lengthInBytes + dirtyRoundedSlices.lengthInBytes + voxelRegionSize * 8 + 256;
     for (final slice in roundedSlices) {
       if (slice.isNotEmpty) {
         total += slice.lengthInBytes + 64;
@@ -195,6 +201,7 @@ final class _RegionMeshCache {
             final slot = (cyOff << 2) | (czOff << 1) | cxOff;
             _cachedChunks[slot] = null;
             _cachedRevs[slot] = _revEmpty;
+            _cachedColorRevs[slot] = _revUninitialized;
           }
         }
         continue;
@@ -207,6 +214,7 @@ final class _RegionMeshCache {
             final slot = (cyOff << 2) | (czOff << 1) | cxOff;
             _cachedChunks[slot] = null;
             _cachedRevs[slot] = _revEmpty;
+            _cachedColorRevs[slot] = _revUninitialized;
           }
           continue;
         }
@@ -217,9 +225,13 @@ final class _RegionMeshCache {
           if (x0 >= maxX) {
             _cachedChunks[slot] = null;
             _cachedRevs[slot] = _revEmpty;
+            _cachedColorRevs[slot] = _revUninitialized;
             continue;
           }
           final xEnd = maxX - x0 < 16 ? maxX - x0 : 16;
+          final xValidMask = (1 << xEnd) - 1;
+          final shiftedMask = xValidMask << x0;
+          final clearShiftedMask = (~shiftedMask).toUnsigned(32);
           final chunk = job.chunkAt(baseCx + cxOff, baseCy + cyOff, baseCz + czOff);
 
           if (wasValid) {
@@ -233,53 +245,191 @@ final class _RegionMeshCache {
             }
           }
 
-          if (chunk == null) {
+          if (chunk == null || (chunk is VoxelChunk && chunk.count == 0)) {
             for (var ly = 0; ly < yEnd; ly++) {
               final y = y0 + ly;
+              final rowBase = y << 5;
               final yBase = (y << 10) | x0;
               var sliceDirty = false;
               for (var lz = 0; lz < zEnd; lz++) {
+                final rowIdx = rowBase | (z0 + lz);
+                var oldBits = (rowOcc[rowIdx] >>> x0) & xValidMask;
+                if (oldBits == 0) continue;
+                rowOcc[rowIdx] &= clearShiftedMask;
                 final row = yBase | ((z0 + lz) << 5);
-                for (var lx = 0; lx < xEnd; lx++) {
-                  final idx = row + lx;
-                  if (source[idx] != 0) {
-                    source[idx] = 0;
-                    sliceDirty = true;
-                    if (!exceeded && ++changedCount > VoxelChange.maxTrackedCells) {
-                      exceeded = true;
-                    }
-                  }
-                }
-              }
-              if (sliceDirty) dirtyRoundedSlices[y] = 1;
-            }
-            _cachedChunks[slot] = null;
-            _cachedRevs[slot] = _revEmpty;
-          } else {
-            for (var ly = 0; ly < yEnd; ly++) {
-              final y = y0 + ly;
-              final yBase = (y << 10) | x0;
-              final localY = ly << 8;
-              var sliceDirty = false;
-              for (var lz = 0; lz < zEnd; lz++) {
-                final row = yBase | ((z0 + lz) << 5);
-                final localRow = localY | (lz << 4);
-                for (var lx = 0; lx < xEnd; lx++) {
-                  final color = chunk.get(localRow | lx);
-                  final idx = row + lx;
-                  if (source[idx] != color) {
-                    source[idx] = color;
-                    sliceDirty = true;
-                    if (!exceeded && ++changedCount > VoxelChange.maxTrackedCells) {
-                      exceeded = true;
-                    }
+                sliceDirty = true;
+                while (oldBits != 0) {
+                  final lx = ctz32(oldBits);
+                  oldBits &= oldBits - 1;
+                  source[row + lx] = 0;
+                  if (!exceeded && ++changedCount > VoxelChange.maxTrackedCells) {
+                    exceeded = true;
                   }
                 }
               }
               if (sliceDirty) dirtyRoundedSlices[y] = 1;
             }
             _cachedChunks[slot] = chunk;
+            _cachedRevs[slot] = chunk is VoxelChunk ? chunk.revision : _revEmpty;
+            _cachedColorRevs[slot] = _revUninitialized;
+          } else {
+            final occ = chunk.occupancy;
+            final removalsOnly =
+                wasValid &&
+                identical(chunk, _cachedChunks[slot]) &&
+                chunk is VoxelChunk &&
+                chunk.colorWriteRevision == _cachedColorRevs[slot] &&
+                occ != null;
+            if (removalsOnly) {
+              for (var ly = 0; ly < yEnd; ly++) {
+                final y = y0 + ly;
+                final rowBase = y << 5;
+                final yBase = (y << 10) | x0;
+                final localY = ly << 8;
+                var sliceDirty = false;
+                for (var lz = 0; lz < zEnd; lz++) {
+                  final rowIdx = rowBase | (z0 + lz);
+                  final oldBits = (rowOcc[rowIdx] >>> x0) & xValidMask;
+                  if (oldBits == 0) continue;
+                  final localRow = localY | (lz << 4);
+                  final newBits = (occ.cells[localRow >> 5] >>> (localRow & 31)) & xValidMask;
+                  var removed = oldBits & ~newBits;
+                  if (removed == 0) continue;
+                  rowOcc[rowIdx] = (rowOcc[rowIdx] & clearShiftedMask) | (newBits << x0);
+                  final row = yBase | ((z0 + lz) << 5);
+                  sliceDirty = true;
+                  while (removed != 0) {
+                    final lx = ctz32(removed);
+                    removed &= removed - 1;
+                    source[row + lx] = 0;
+                    if (!exceeded && ++changedCount > VoxelChange.maxTrackedCells) {
+                      exceeded = true;
+                    }
+                  }
+                }
+                if (sliceDirty) dirtyRoundedSlices[y] = 1;
+              }
+            } else if (occ != null) {
+              for (var ly = 0; ly < yEnd; ly++) {
+                final y = y0 + ly;
+                final rowBase = y << 5;
+                final yBase = (y << 10) | x0;
+                final localY = ly << 8;
+                var sliceDirty = false;
+                for (var lz = 0; lz < zEnd; lz++) {
+                  final rowIdx = rowBase | (z0 + lz);
+                  final localRow = localY | (lz << 4);
+                  final newBits = (occ.cells[localRow >> 5] >>> (localRow & 31)) & xValidMask;
+                  final oldBits = (rowOcc[rowIdx] >>> x0) & xValidMask;
+                  var union = newBits | oldBits;
+                  if (union == 0) continue;
+                  rowOcc[rowIdx] = (rowOcc[rowIdx] & clearShiftedMask) | (newBits << x0);
+                  final row = yBase | ((z0 + lz) << 5);
+                  while (union != 0) {
+                    final lx = ctz32(union);
+                    union &= union - 1;
+                    final color = (newBits & (1 << lx)) != 0 ? chunk.get(localRow | lx) : 0;
+                    final idx = row + lx;
+                    if (source[idx] != color) {
+                      source[idx] = color;
+                      sliceDirty = true;
+                      if (!exceeded && ++changedCount > VoxelChange.maxTrackedCells) {
+                        exceeded = true;
+                      }
+                    }
+                  }
+                }
+                if (sliceDirty) dirtyRoundedSlices[y] = 1;
+              }
+            } else if (chunk.isFullySolid) {
+              if (chunk is VoxelChunk && chunk.storageMode == VoxelStorageMode.uniform) {
+                final uniformColor = chunk.get(0);
+                for (var ly = 0; ly < yEnd; ly++) {
+                  final y = y0 + ly;
+                  final rowBase = y << 5;
+                  final yBase = (y << 10) | x0;
+                  var sliceDirty = false;
+                  for (var lz = 0; lz < zEnd; lz++) {
+                    final rowIdx = rowBase | (z0 + lz);
+                    rowOcc[rowIdx] = (rowOcc[rowIdx] & clearShiftedMask) | shiftedMask;
+                    final row = yBase | ((z0 + lz) << 5);
+                    if (exceeded) {
+                      source.fillRange(row, row + xEnd, uniformColor);
+                      sliceDirty = true;
+                    } else {
+                      for (var lx = 0; lx < xEnd; lx++) {
+                        final idx = row + lx;
+                        if (source[idx] != uniformColor) {
+                          source[idx] = uniformColor;
+                          sliceDirty = true;
+                          if (++changedCount > VoxelChange.maxTrackedCells) {
+                            exceeded = true;
+                          }
+                        }
+                      }
+                    }
+                  }
+                  if (sliceDirty) dirtyRoundedSlices[y] = 1;
+                }
+              } else {
+                for (var ly = 0; ly < yEnd; ly++) {
+                  final y = y0 + ly;
+                  final rowBase = y << 5;
+                  final yBase = (y << 10) | x0;
+                  final localY = ly << 8;
+                  var sliceDirty = false;
+                  for (var lz = 0; lz < zEnd; lz++) {
+                    final rowIdx = rowBase | (z0 + lz);
+                    rowOcc[rowIdx] = (rowOcc[rowIdx] & clearShiftedMask) | shiftedMask;
+                    final row = yBase | ((z0 + lz) << 5);
+                    final localRow = localY | (lz << 4);
+                    for (var lx = 0; lx < xEnd; lx++) {
+                      final color = chunk.get(localRow | lx);
+                      final idx = row + lx;
+                      if (source[idx] != color) {
+                        source[idx] = color;
+                        sliceDirty = true;
+                        if (!exceeded && ++changedCount > VoxelChange.maxTrackedCells) {
+                          exceeded = true;
+                        }
+                      }
+                    }
+                  }
+                  if (sliceDirty) dirtyRoundedSlices[y] = 1;
+                }
+              }
+            } else {
+              for (var ly = 0; ly < yEnd; ly++) {
+                final y = y0 + ly;
+                final rowBase = y << 5;
+                final yBase = (y << 10) | x0;
+                final localY = ly << 8;
+                var sliceDirty = false;
+                for (var lz = 0; lz < zEnd; lz++) {
+                  final rowIdx = rowBase | (z0 + lz);
+                  final row = yBase | ((z0 + lz) << 5);
+                  final localRow = localY | (lz << 4);
+                  var newBits = 0;
+                  for (var lx = 0; lx < xEnd; lx++) {
+                    final color = chunk.get(localRow | lx);
+                    if (color != 0) newBits |= 1 << lx;
+                    final idx = row + lx;
+                    if (source[idx] != color) {
+                      source[idx] = color;
+                      sliceDirty = true;
+                      if (!exceeded && ++changedCount > VoxelChange.maxTrackedCells) {
+                        exceeded = true;
+                      }
+                    }
+                  }
+                  rowOcc[rowIdx] = (rowOcc[rowIdx] & clearShiftedMask) | (newBits << x0);
+                }
+                if (sliceDirty) dirtyRoundedSlices[y] = 1;
+              }
+            }
+            _cachedChunks[slot] = chunk;
             _cachedRevs[slot] = chunk is VoxelChunk ? chunk.revision : 0;
+            _cachedColorRevs[slot] = chunk is VoxelChunk ? chunk.colorWriteRevision : _revUninitialized;
           }
         }
       }

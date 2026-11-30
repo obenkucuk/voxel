@@ -86,3 +86,16 @@ fvm dart compile exe packages/voxel_engine/tool/benchmark_suite.dart -o /tmp/vox
 - [x] **MagicaVoxel `MATL` (PBR), `IMAP`, `LAYR` ve `rCAM` desteği:**
   - `MATL` (`_metal`, `_rough`, `_emit`, `_flux`, `_glass`, `_alpha`, `_ior`) ve `IMAP` chunk'larının `VoxScene` içinde `256` elemanlı malzeme tablosu olarak ayrıştırılması; palet/malzeme indeksinin render hattına taşınarak metalik, ışıldayan (emissive) ve yarı saydam/cam voksel malzemelerinin doğrudan desteklenmesi,
   - `rCAM` kamera chunk'larının `VoxelViewPreset`'e ve `nSHP` model `_flip` özniteliklerinin okuyucuya eklenmesi.
+
+---
+
+### Dalga 4 — İleri Seviye CPU/GPU Performans, Bellek Bant Genişliği ve Test Hijyeni
+
+- [x] **4.1 Bit-Exact CPU Meshing, Artımlı Önbellek ve `VoxelBoxModel` Greedy Hızlandırması (`voxel_engine`):**
+  - `_RegionMeshCache.syncAndDiff` ve `_meshRoundedRegionCached` içindeki `4,096` hücrelik skaler taramanın `VoxelChunkOccupancy` bitmask farkı (`newBits | oldBits` + `ctz32`) ve `rowOcc` (`Uint32List(1024)`) ile değiştirilmesi,
+  - `_CompositeScratch.buildDirectOccupancy` içindeki hücre-bazlı `ctz32` transpoz döngüsünün dallanmasız `32×32` bit-matris transpozu (`transpose32x32`) ve `VoxelStorageMode.uniform` toplu doldurma ile hızlandırılması; `_loadRoundedBlocks` içindeki okunmayan halo taramasının kaldırılması,
+  - `VoxelBoxModel.arrays` içindeki `12×` `Map<IVec3, Vector3>` hash aramasının yoğun 3B ızgara ve eş-renkli 2B greedy yüz birleştirmesiyle değiştirilmesi.
+- [ ] **4.2 `_VoxelBatch` `8 Byte` (`uint32x2`) GPU Instance Kaydı (`voxel_engine`, `voxel_scene`, `cube`):**
+  - `VoxelMeshPart.records` yapısının `12 byte` (`float32x3`) yerine `8 byte` (`uint32x2`) tamsayı GPU formatına geçirilerek GPU tamponlarının ve worker transferlerinin **%33** küçültülmesi.
+- [ ] **4.3 `cube` Sıfır-GC İpucu Önbelleği ve Test/Analiz Hijyeni (`cube`):**
+  - `VoxelFaceHintCache` tahsislerinin azaltılması, `cube` içindeki önceden mevcut kırık test ve analiz uyarılarının temizlenmesi.

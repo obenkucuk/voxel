@@ -388,6 +388,23 @@ void main(List<String> args) {
     }),
   );
 
+  // 10. VoxelBoxModel.arrays (24³ carved model)
+  final boxBoard = _buildBoardModel(size: 24);
+  final boxVoxels = <IVec3, vm.Vector3>{};
+  for (final b in boxBoard.blocks) {
+    boxVoxels[IVec3(b.x, b.y, b.z)] = vm.Vector3(
+      ((b.color >> 16) & 0xFF) / 255.0,
+      ((b.color >> 8) & 0xFF) / 255.0,
+      (b.color & 0xFF) / 255.0,
+    );
+  }
+  results.add(
+    _measure('box_model.arrays_24', () {
+      final arrays = VoxelBoxModel.arrays(boxVoxels, 1.0);
+      return arrays?.faces ?? 0;
+    }),
+  );
+
   if (jsonOut) {
     stdout.writeln(const JsonEncoder.withIndent('  ').convert({'benchmarks': results}));
     return;
