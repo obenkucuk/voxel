@@ -13,17 +13,24 @@ if ! command -v fvm >/dev/null 2>&1; then
 fi
 
 echo "==> Formatting check (page_width: 120)"
-(cd "$ROOT_DIR/packages/voxel_engine" && $DART_CMD format --output=none --set-exit-if-changed lib test)
-(cd "$ROOT_DIR/packages/voxel_scene" && $DART_CMD format --output=none --set-exit-if-changed lib test)
+(cd "$ROOT_DIR/packages/voxel_engine" && $DART_CMD format --page-width 120 --output=none --set-exit-if-changed lib test)
+(cd "$ROOT_DIR/packages/voxel_gameplay" && $DART_CMD format --page-width 120 --output=none --set-exit-if-changed lib test)
+(cd "$ROOT_DIR/packages/voxel_scene" && $DART_CMD format --page-width 120 --output=none --set-exit-if-changed lib test)
 
 echo "==> Strict analyze: voxel_engine"
 (cd "$ROOT_DIR/packages/voxel_engine" && $DART_CMD analyze --fatal-infos)
+
+echo "==> Strict analyze: voxel_gameplay"
+(cd "$ROOT_DIR/packages/voxel_gameplay" && $DART_CMD analyze --fatal-infos)
 
 echo "==> Strict analyze: voxel_scene"
 (cd "$ROOT_DIR/packages/voxel_scene" && $FLUTTER_CMD analyze --fatal-infos)
 
 echo "==> Tests: voxel_engine"
 (cd "$ROOT_DIR/packages/voxel_engine" && $DART_CMD test)
+
+echo "==> Tests: voxel_gameplay"
+(cd "$ROOT_DIR/packages/voxel_gameplay" && $DART_CMD test)
 
 echo "==> Tests: voxel_scene"
 (cd "$ROOT_DIR/packages/voxel_scene" && $FLUTTER_CMD test)

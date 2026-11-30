@@ -1,5 +1,3 @@
-// ignore_for_file: invalid_use_of_internal_member
-
 import 'dart:typed_data';
 
 import 'package:flutter_scene/scene.dart';
@@ -18,11 +16,7 @@ typedef _TerrainShaderSlots = ({scene_gpu.UniformSlot frameInfo, scene_gpu.Unifo
 class InstancedTerrainGeometry extends Geometry {
   /// Creates instanced terrain geometry from packed [quadWords] and local
   /// [bounds].
-  factory InstancedTerrainGeometry(
-    Uint32List quadWords,
-    Aabb3 bounds, {
-    required QuarantinedBufferPool<scene_gpu.DeviceBuffer> pool,
-  }) {
+  factory InstancedTerrainGeometry(Uint32List quadWords, Aabb3 bounds, {required VoxelGpuBufferPool pool}) {
     final frameInfo = Float32List(20);
     final transform = Float32List(20);
     return InstancedTerrainGeometry._(
@@ -48,7 +42,7 @@ class InstancedTerrainGeometry extends Geometry {
     setVertexShader(_vertexShader ??= TerrainMaterial.shader('TerrainVertex'));
     final templates = SharedVoxelTemplates.resolve();
     final recordBytes = quadWords.lengthInBytes;
-    final lease = pool.acquire(recordBytes > 0 ? recordBytes : 16);
+    final lease = rawVoxelGpuBufferPool(pool).acquire(recordBytes > 0 ? recordBytes : 16);
     _lease = lease;
     if (recordBytes > 0) {
       scene_gpu.writeGeometryData(lease.buffer, quadWords, destinationOffsetInBytes: 0);
@@ -56,6 +50,7 @@ class InstancedTerrainGeometry extends Geometry {
     }
     final recordView = scene_gpu.BufferView(lease.buffer, offsetInBytes: 0, lengthInBytes: recordBytes);
     setVertexLayout(_terrainLayout, bindsModelTransform: false);
+    // ignore: invalid_use_of_internal_member
     setVertexStreams([templates.quadCornerUint32, recordView], 4);
     setIndices(templates.quadIndices, scene_gpu.IndexType.int16);
     setLocalBounds(bounds, Sphere.centerRadius(bounds.center, (bounds.max - bounds.min).length * 0.5));
@@ -88,7 +83,7 @@ class InstancedTerrainGeometry extends Geometry {
   final int quadCount;
 
   /// The quarantined GPU buffer pool from which instance storage is leased.
-  final QuarantinedBufferPool<scene_gpu.DeviceBuffer> pool;
+  final VoxelGpuBufferPool pool;
   PooledBufferLease<scene_gpu.DeviceBuffer>? _lease;
 
   final Float32List _frameInfo;
@@ -116,6 +111,7 @@ class InstancedTerrainGeometry extends Geometry {
     scene_gpu.Shader? shaderOverride,
     double depthBias = 0.0,
   }) {
+    // ignore: invalid_use_of_internal_member
     bindGeometryBuffers(pass);
     _frameInfo
       ..setAll(0, cameraTransform.storage)
@@ -132,13 +128,13 @@ class InstancedTerrainGeometry extends Geometry {
   @override
   void draw(scene_gpu.RenderPass pass, {int instanceCount = 1}) => super.draw(pass, instanceCount: quadCount);
 
-  /// Returns the leased device buffer to [QuarantinedBufferPool] once this
+  /// Returns the leased device buffer to [VoxelGpuBufferPool] once this
   /// geometry is retired from a rebuilt or unloaded region.
   void releaseBuffer() {
     final lease = _lease;
     if (lease != null) {
       _lease = null;
-      pool.release(lease);
+      rawVoxelGpuBufferPool(pool).release(lease);
     }
   }
 }

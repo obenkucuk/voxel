@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 
-import '../../streaming/chunk_worker_pool.dart';
+import '../../streaming/chunk_worker_config.dart';
 
 import 'spec_generator.dart';
 import 'world_gen_spec.dart';

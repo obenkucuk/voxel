@@ -1,6 +1,7 @@
 import 'package:flutter_scene/scene.dart';
 import 'package:vector_math/vector_math.dart';
 import 'package:voxel_engine/core.dart';
+import 'package:voxel_engine/spatial.dart';
 
 /// voxel_core's [VoxelBody] with a scene node that carries its visuals. A
 /// fixed step moves the body and sets the node's pose ([syncNode]); a frame

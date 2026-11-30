@@ -1,11 +1,7 @@
 export 'codec.dart';
-export 'content.dart';
 export 'core.dart';
 export 'meshing.dart';
-export 'net.dart';
 export 'shape.dart';
-export 'signals.dart';
-export 'simulation.dart';
 export 'spatial.dart';
 export 'streaming.dart';
 export 'worker.dart';

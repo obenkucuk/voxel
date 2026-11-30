@@ -1,6 +1,6 @@
 import 'package:flutter_scene/scene.dart';
 import 'package:vector_math/vector_math.dart';
-import 'package:voxel_engine/voxel_engine.dart';
+import 'package:voxel_engine/shape.dart';
 
 import 'box_mesh.dart';
 

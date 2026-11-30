@@ -5,10 +5,12 @@ import 'dart:typed_data';
 import 'package:squadron/squadron.dart';
 
 import '../codec/voxel_compiled_codec.dart';
-import '../core/voxel_preparation_profile.dart';
-import '../meshing/voxel_mesher.dart';
+import '../core/voxel_chunk.dart';
 import '../core/voxel_mask_grid.dart';
 import '../core/voxel_model.dart';
+import '../core/voxel_preparation_profile.dart';
+import '../meshing/voxel_mesh_types.dart';
+import 'voxel_task.dart';
 import 'voxel_worker.dart';
 import 'voxel_worker_buffers.dart';
 import 'voxel_worker_entry.dart';
@@ -215,8 +217,8 @@ class VoxelWorkerPool {
   }
 
   /// Schedules a meshing [input] for [session] and returns both the cancellable
-  /// [ValueTask] and a `settled` future that completes after worker execution.
-  ({ValueTask<VoxelWorkerResult> task, Future<void> settled}) scheduleMeshTracked(int session, VoxelWorkerInput input) {
+  /// [VoxelTask] and a `settled` future that completes after worker execution.
+  ({VoxelTask<VoxelWorkerResult> task, Future<void> settled}) scheduleMeshTracked(int session, VoxelWorkerInput input) {
     _checkReady();
     return _selectMeshShard(input.job.region).scheduleTracked((worker) {
       if (!_sessions.containsKey(session)) {
@@ -229,7 +231,7 @@ class VoxelWorkerPool {
   }
 
   /// Schedules a cancellable meshing [input] for [session] on its target shard.
-  ValueTask<VoxelWorkerResult> scheduleMesh(int session, VoxelWorkerInput input) =>
+  VoxelTask<VoxelWorkerResult> scheduleMesh(int session, VoxelWorkerInput input) =>
       scheduleMeshTracked(session, input).task;
 
   /// Meshes [input] for [session] on a background worker and awaits the result.
@@ -271,10 +273,10 @@ class VoxelWorkerPool {
     });
   }
 
-  /// Schedules a full shooting-visibility raycast grid on a background Squadron worker
+  /// Schedules a full shooting-visibility raycast grid on a background worker
   /// using per-worker delta chunk caching and zero-copy typed-list unpacking.
-  /// Callers can cancel the returned [ValueTask] if a newer scan supersedes it.
-  ValueTask<VisibilityScanResult> scheduleScanVisibility({
+  /// Callers can cancel the returned [VoxelTask] if a newer scan supersedes it.
+  VoxelTask<VisibilityScanResult> scheduleScanVisibility({
     required VoxelGridReader model,
     VoxelGridReader? overlay,
     required int resolution,
@@ -416,7 +418,7 @@ class _Pool extends WorkerPool<_Worker> {
   int _active = 0;
   int get activeLoad => _active;
 
-  ({ValueTask<T> task, Future<void> settled}) scheduleTracked<T>(Future<T> Function(_Worker worker) fn) {
+  ({VoxelTask<T> task, Future<void> settled}) scheduleTracked<T>(Future<T> Function(_Worker worker) fn) {
     _active++;
     var started = false;
     var activeDecremented = false;
@@ -431,9 +433,9 @@ class _Pool extends WorkerPool<_Worker> {
       }
     }
 
-    final ValueTask<T> task;
+    final ValueTask<T> rawTask;
     try {
-      task = scheduleValueTask((worker) async {
+      rawTask = scheduleValueTask((worker) async {
         started = true;
         try {
           return await fn(worker);
@@ -445,6 +447,25 @@ class _Pool extends WorkerPool<_Worker> {
       finish();
       rethrow;
     }
+    final task = VoxelTask<T>(
+      rawTask.value.then<T>(
+        (value) => value,
+        onError: (Object error, StackTrace stack) {
+          if (error is SquadronCanceledException) {
+            Error.throwWithStackTrace(VoxelTaskCanceledException(error.message), stack);
+          }
+          if (error is TaskCanceledException) {
+            Error.throwWithStackTrace(VoxelTaskCanceledException(error.message), stack);
+          }
+          if (error is TaskTerminatedException) {
+            Error.throwWithStackTrace(VoxelTaskCanceledException(error.message), stack);
+          }
+          Error.throwWithStackTrace(error, stack);
+        },
+      ),
+      rawTask.cancel,
+      () => rawTask.isCanceled,
+    );
     unawaited(
       task.value.then<void>(
         (_) => finish(),

@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:squadron/squadron.dart';
 
+import '../core/voxel_chunk.dart';
 import '../core/voxel_model.dart';
 
 /// Copies [bytes] into a dedicated buffer for web worker message transfer so

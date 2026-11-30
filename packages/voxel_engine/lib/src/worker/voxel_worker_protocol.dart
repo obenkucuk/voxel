@@ -1,8 +1,5 @@
-import 'dart:typed_data';
-
 import 'package:squadron/squadron.dart';
 
-import '../meshing/voxel_mesher.dart';
 import '../core/voxel_model.dart';
 
 /// Manual Squadron protocol. Only primitive lists/maps and owned buffers cross
@@ -38,32 +35,4 @@ ChunkKey decodeChunkKey(dynamic value) {
   final key = value as List;
   final integer = Squadron.converter.value<int>();
   return (x: integer(key[0]), y: integer(key[1]), z: integer(key[2]));
-}
-
-/// Captured before the asynchronous pool queue. Every payload is immutable and
-/// independent of later board edits, even while both worker threads are busy.
-class VoxelWorkerInput {
-  /// Creates an immutable worker meshing payload with [job] and chunk [chunks].
-  VoxelWorkerInput(this.job, this.chunks);
-
-  /// Meshing parameters and target region metadata.
-  final VoxelMeshJob job;
-
-  /// Immutable byte snapshots of the neighborhood chunks required by [job].
-  final Map<ChunkKey, Uint8List> chunks;
-}
-
-/// Result returned by a background voxel meshing worker.
-class VoxelWorkerResult {
-  /// Creates a worker result containing [parts], worker [thread] ID, and [stats].
-  VoxelWorkerResult(this.parts, this.thread, this.stats);
-
-  /// Emitted mesh parts for the meshed region.
-  final List<VoxelMeshPart> parts;
-
-  /// Identifier of the worker thread that produced this result.
-  final int thread;
-
-  /// Per-job meshing and transfer telemetry counters.
-  final Map<String, Object> stats;
 }

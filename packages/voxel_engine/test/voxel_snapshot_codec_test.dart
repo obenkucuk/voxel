@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:test/test.dart';
+import 'package:voxel_engine/src/core/voxel_chunk.dart';
 import 'package:voxel_engine/src/core/voxel_model.dart';
 import 'package:voxel_engine/src/codec/voxel_snapshot_codec.dart';
 

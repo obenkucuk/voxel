@@ -6,4 +6,5 @@ environment:
 
 workspace:
   - packages/voxel_engine
+  - packages/voxel_gameplay
   - packages/voxel_scene

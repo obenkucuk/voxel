@@ -5,9 +5,9 @@ import 'package:collection/collection.dart';
 
 import '../core/lru_cache.dart';
 import '../core/voxel_bit_ops.dart';
+import '../core/voxel_chunk.dart';
 import '../core/voxel_model.dart';
 import 'voxel_mesh_types.dart';
-export 'voxel_mesh_types.dart';
 
 part 'voxel_greedy_mesher.dart';
 part 'voxel_mesher_scratch.dart';

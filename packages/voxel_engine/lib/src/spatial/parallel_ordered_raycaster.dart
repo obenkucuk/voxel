@@ -1,3 +1,4 @@
+import '../core/voxel_chunk.dart';
 import '../core/voxel_model.dart';
 
 @pragma('vm:prefer-inline')

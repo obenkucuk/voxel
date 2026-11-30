@@ -54,7 +54,7 @@ void main() {
       );
     });
 
-    test('generates deterministic terrain with bedrock, strata, plaza flattening, and structures', () {
+    test('generates deterministic terrain with bedrock, strata, and plaza flattening', () {
       const spec = WorldGenSpec(
         seaLevel: 44,
         bedrock: 'bedrock',
@@ -67,14 +67,6 @@ void main() {
         strata: [Stratum('deepslate', belowY: 16)],
         ores: [Ore('coal_ore', share: 0.15)],
         plaza: Plaza(minX: -12, minZ: -12, maxX: 12, maxZ: 12, height: 50, biome: 'plains'),
-        structures: [
-          StructureSpec(
-            'well',
-            Well(rim: 'cobble', water: 'water', posts: 'fence', roof: 'planks'),
-            chance: 1.0,
-            regionChunks: 2,
-          ),
-        ],
       );
 
       final genA = spec.compile(ids, 2024);

@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'voxel_bit_ops.dart';
+import 'voxel_chunk.dart';
 import 'voxel_model.dart';
 
 /// A merged exterior rectangle in integer grid boundary coordinates.

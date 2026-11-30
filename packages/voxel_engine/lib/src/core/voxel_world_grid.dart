@@ -2,6 +2,7 @@ import 'dart:collection';
 import 'dart:typed_data';
 
 import 'voxel_block_table.dart';
+import 'voxel_chunk.dart';
 import 'voxel_model.dart';
 
 /// Signed 51-bit packed chunk key (`17` bits/axis with bias `65536`, safe on

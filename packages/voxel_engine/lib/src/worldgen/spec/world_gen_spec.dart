@@ -1,5 +1,3 @@
-import '../../streaming/chunk_worker_pool.dart';
-
 import 'spec_generator.dart';
 import 'structure.dart';
 

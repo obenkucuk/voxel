@@ -1,9 +1,12 @@
 import 'dart:isolate';
 import 'dart:typed_data';
 
+import 'package:voxel_engine/src/core/voxel_chunk.dart';
 import 'package:voxel_engine/src/core/voxel_mask_grid.dart';
+import 'package:voxel_engine/src/meshing/voxel_mesh_types.dart';
 import 'package:voxel_engine/src/meshing/voxel_mesher.dart';
 import 'package:voxel_engine/src/core/voxel_model.dart';
+import 'package:voxel_engine/src/worker/voxel_task.dart';
 import 'package:voxel_engine/src/worker/voxel_worker_buffers_native.dart' as native;
 import 'package:voxel_engine/src/worker/voxel_worker_buffers_web.dart' as web;
 import 'package:voxel_engine/src/worker/voxel_worker_pool.dart';
@@ -539,5 +542,52 @@ void main() {
     expect(webCopy.blocks.toList(), model.blocks.toList());
     expect(webCopy.revision, modelNoDur.revision);
     expect(webCopy.durabilityRevision, modelNoDur.durabilityRevision);
+  });
+
+  test('canceling a queued VoxelTask rejects .value with VoxelTaskCanceledException', () async {
+    final pool = VoxelWorkerPool(workerCount: 1);
+    addTearDown(pool.dispose);
+    await pool.start();
+
+    final busyModel = VoxelModel(width: 16, height: 16, depth: 16)..fillLayer(0, 0xFFFFFFFF);
+    final first = pool.scheduleScanVisibility(
+      model: busyModel,
+      resolution: 64,
+      ox: 0.5,
+      oy: 0.5,
+      oz: -10,
+      dx: 0,
+      dy: 0,
+      dz: 1,
+      sx: 0.25,
+      sy: 0,
+      sz: 0,
+      ux: 0,
+      uy: 0.25,
+      uz: 0,
+    );
+    final canceledTask = pool.scheduleScanVisibility(
+      model: busyModel,
+      resolution: 8,
+      ox: 0.5,
+      oy: 0.5,
+      oz: -10,
+      dx: 0,
+      dy: 0,
+      dz: 1,
+      sx: 1.0,
+      sy: 0,
+      sz: 0,
+      ux: 0,
+      uy: 1.0,
+      uz: 0,
+    );
+
+    final rejected = expectLater(canceledTask.value, throwsA(isA<VoxelTaskCanceledException>()));
+    canceledTask.cancel('superseded');
+    expect(canceledTask.isCanceled, isTrue);
+
+    await rejected;
+    await first.value;
   });
 }

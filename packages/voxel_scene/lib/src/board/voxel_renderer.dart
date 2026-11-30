@@ -7,6 +7,7 @@ import 'package:vector_math/vector_math.dart' as vm;
 
 import 'package:voxel_engine/core.dart';
 import 'package:voxel_engine/meshing.dart';
+import 'package:voxel_engine/spatial.dart';
 import 'package:voxel_engine/worker.dart';
 
 import 'voxel_cold_cache.dart';

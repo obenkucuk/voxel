@@ -1,6 +1,7 @@
 import 'dart:isolate';
 import 'dart:typed_data';
 
+import '../core/voxel_chunk.dart';
 import '../core/voxel_model.dart';
 
 /// Packs [bytes] into a [TransferableTypedData] for zero-copy isolate transfer.

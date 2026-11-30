@@ -1,8 +1,7 @@
 import 'dart:math' as math;
 
+import '../core/voxel_chunk.dart';
 import '../core/voxel_model.dart';
-
-export 'parallel_ordered_raycaster.dart';
 
 /// Hit result pairing the intersected voxel [cell] with its entered face [normal].
 typedef VoxelHit = ({VoxelCell cell, VoxelCell normal});

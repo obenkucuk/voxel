@@ -1,6 +1,7 @@
 import 'package:test/test.dart';
 import 'package:vector_math/vector_math.dart';
 import 'package:voxel_engine/core.dart';
+import 'package:voxel_engine/spatial.dart';
 
 class _RayWorld implements VoxelQuery {
   _RayWorld(this.table);

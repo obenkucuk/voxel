@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import '../core/voxel_chunk.dart';
 import '../core/voxel_model.dart';
 import 'vox_palette.dart';
 

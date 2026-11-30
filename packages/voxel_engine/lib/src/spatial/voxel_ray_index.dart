@@ -2,6 +2,7 @@ import 'dart:collection';
 import 'dart:typed_data';
 
 import '../core/bounded_chunk_table.dart';
+import '../core/voxel_chunk.dart';
 import '../core/voxel_model.dart';
 
 /// Geometry-only occupancy hierarchy for skipping empty rounded facade spans.

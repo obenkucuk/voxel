@@ -1,10 +1,10 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:squadron/squadron.dart';
-
-import '../meshing/voxel_mesher.dart';
+import '../core/voxel_chunk.dart';
 import '../core/voxel_model.dart';
+import '../meshing/voxel_mesh_types.dart';
+import 'voxel_task.dart';
 import 'voxel_worker_pool.dart';
 import 'voxel_worker_protocol.dart';
 
@@ -26,7 +26,7 @@ class VoxelWorker {
   /// Maximum number of chunk snapshots retained in this session's LRU cache.
   static const maxCachedChunks = VoxelWorkerCommand.maxCachedChunks;
   final _sources = <ChunkKey, ({VoxelChunk source, int revision, Uint8List bytes})>{};
-  final _pending = <Completer<List<VoxelMeshPart>>, ({ValueTask<VoxelWorkerResult>? task, Future<void> settled})>{};
+  final _pending = <Completer<List<VoxelMeshPart>>, ({VoxelTask<VoxelWorkerResult>? task, Future<void> settled})>{};
   final _stats = <int, Map<String, Object>>{};
   Future<void> _released = Future.value();
 
@@ -89,7 +89,7 @@ class VoxelWorker {
       chunks,
     );
     final pending = Completer<List<VoxelMeshPart>>();
-    ValueTask<VoxelWorkerResult>? task;
+    VoxelTask<VoxelWorkerResult>? task;
     Future<void> taskSettled = Future<void>.value();
     late final Future<VoxelWorkerResult> valueFuture;
     try {

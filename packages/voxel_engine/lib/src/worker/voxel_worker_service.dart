@@ -4,13 +4,15 @@ import 'dart:typed_data';
 import 'package:squadron/squadron.dart';
 
 import '../core/bounded_chunk_table.dart';
+import '../core/voxel_chunk.dart';
 import '../core/voxel_preparation_profile.dart';
 import '../codec/vox_reader.dart';
 import '../core/voxel_chunk_snapshot.dart';
 import '../codec/voxel_compiled_codec.dart';
+import '../meshing/voxel_mesh_types.dart';
 import '../meshing/voxel_mesher.dart';
 import '../core/voxel_model.dart';
-import '../spatial/voxel_raycast.dart';
+import '../spatial/parallel_ordered_raycaster.dart';
 import 'voxel_worker_buffers.dart';
 import 'voxel_worker_protocol.dart';
 

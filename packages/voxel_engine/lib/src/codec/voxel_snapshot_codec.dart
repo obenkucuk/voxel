@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 
+import '../core/voxel_chunk.dart';
 import '../core/voxel_model.dart';
 
 /// Stable, versioned disk format. Little endian independent of the host CPU.

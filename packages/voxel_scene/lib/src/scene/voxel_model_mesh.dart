@@ -37,7 +37,7 @@ abstract final class VoxelModelMesh {
       ..alphaMode = tint.a < 1.0 ? AlphaMode.blend : AlphaMode.opaque;
   }
 
-  /// The mesh geometry of [voxels] (see [VoxelModel.arrays]), or null for an
+  /// The mesh geometry of [voxels] (see [VoxelBoxModel.arrays]), or null for an
   /// empty model.
   static MeshGeometry? geometry(Map<IVec3, Vector3> voxels, double scale, [Vector3? origin]) {
     final a = VoxelBoxModel.arrays(voxels, scale, origin);

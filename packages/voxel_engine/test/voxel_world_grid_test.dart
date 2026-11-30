@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:test/test.dart';
 import 'package:voxel_engine/core.dart';
+import 'package:voxel_engine/spatial.dart';
 
 void main() {
   test('SignedPackedChunkKey round-trips negative and positive bounds', () {

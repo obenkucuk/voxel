@@ -4,6 +4,19 @@ import 'package:vector_math/vector_math.dart';
 
 import 'ivec3.dart';
 
+/// Minimal interface for a sparse box-voxel model meshed into scene geometry
+/// without coupling `voxel_scene` to gameplay item types.
+abstract interface class VoxelBoxMeshSource {
+  /// Sparse `(x, y, z)` cells mapped to linear RGB colors.
+  Map<IVec3, Vector3> get voxels;
+
+  /// Side length of each voxel cell in metres.
+  double get scale;
+
+  /// Model-space origin subtracted before scaling.
+  Vector3 get origin;
+}
+
 /// Builder and mesher for small dynamic/entity voxel models (creatures, items,
 /// drops) represented as sparse `(IVec3 -> linear RGB)` maps.
 abstract final class VoxelBoxModel {

@@ -3,11 +3,11 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_scene/scene.dart';
-// ignore: implementation_imports
-import 'package:flutter_scene/src/gpu/gpu.dart' as scene_gpu;
 import 'package:vector_math/vector_math.dart';
 import 'package:voxel_engine/core.dart';
 import 'package:voxel_engine/meshing.dart';
+import 'package:voxel_engine/spatial.dart';
+import 'package:voxel_engine/streaming.dart';
 
 import '../scene/voxel_gpu_buffers.dart';
 import 'instanced_terrain_geometry.dart';
@@ -58,33 +58,30 @@ final class _RegionSlot {
 final class VoxelChunkView implements ChunkMeshSink {
   /// Creates a region-batched terrain chunk view with optional [rootName],
   /// [regionChunks], and [recordPool].
-  VoxelChunkView({
-    String rootName = 'World',
-    this.regionChunks = 4,
-    QuarantinedBufferPool<scene_gpu.DeviceBuffer>? recordPool,
-  }) : assert(regionChunks >= 1, 'A region must contain at least one chunk'),
-       assert(
-         regionChunks * ChunkSize.sizeX <= 64 && regionChunks * ChunkSize.sizeZ <= 64,
-         '12-byte TerrainQuadRecord region span supports up to 64 m horizontally',
-       ),
-       root = Node(name: rootName),
-       _recordPool = recordPool ?? createVoxelGpuBufferPool(maxPooledBytes: 32 * 1024 * 1024),
-       matSolid = TerrainMaterial()
-         ..roughnessFactor = 1.0
-         ..metallicFactor = 0.0
-         ..specular = 0.0,
-       matCutout = TerrainMaterial()
-         ..roughnessFactor = 1.0
-         ..metallicFactor = 0.0
-         ..specular = 0.0
-         ..doubleSided = true,
-       matLiquid = TerrainMaterial()
-         ..roughnessFactor = 0.15
-         ..metallicFactor = 0.1
-         ..alphaMode = AlphaMode.blend
-         ..doubleSided = true,
-       // Glow faces render full-bright unlit through the exact same 12B shader path.
-       matGlow = UnlitMaterial()..vertexColorWeight = 1.0;
+  VoxelChunkView({String rootName = 'World', this.regionChunks = 4, VoxelGpuBufferPool? recordPool})
+    : assert(regionChunks >= 1, 'A region must contain at least one chunk'),
+      assert(
+        regionChunks * ChunkSize.sizeX <= 64 && regionChunks * ChunkSize.sizeZ <= 64,
+        '12-byte TerrainQuadRecord region span supports up to 64 m horizontally',
+      ),
+      root = Node(name: rootName),
+      _recordPool = recordPool ?? createVoxelGpuBufferPool(maxPooledBytes: 32 * 1024 * 1024),
+      matSolid = TerrainMaterial()
+        ..roughnessFactor = 1.0
+        ..metallicFactor = 0.0
+        ..specular = 0.0,
+      matCutout = TerrainMaterial()
+        ..roughnessFactor = 1.0
+        ..metallicFactor = 0.0
+        ..specular = 0.0
+        ..doubleSided = true,
+      matLiquid = TerrainMaterial()
+        ..roughnessFactor = 0.15
+        ..metallicFactor = 0.1
+        ..alphaMode = AlphaMode.blend
+        ..doubleSided = true,
+      // Glow faces render full-bright unlit through the exact same 12B shader path.
+      matGlow = UnlitMaterial()..vertexColorWeight = 1.0;
 
   /// Default per-frame CPU budget for rebuilding dirty regions, in microseconds.
   static const int rebuildBudgetUsec = 2000;
@@ -122,7 +119,7 @@ final class VoxelChunkView implements ChunkMeshSink {
   @visibleForTesting
   int lastRebuiltLayerCount = 0;
 
-  final QuarantinedBufferPool<scene_gpu.DeviceBuffer> _recordPool;
+  final VoxelGpuBufferPool _recordPool;
 
   /// The number of chunks currently stored in this view.
   int get chunkCount => _chunks.length;
@@ -143,7 +140,7 @@ final class VoxelChunkView implements ChunkMeshSink {
   int get totalQuadCount => _regions.values.fold(0, (sum, slot) => sum + slot.totalQuads);
 
   /// The number of GPU buffers currently held in the internal record pool.
-  int get pooledBufferCount => _recordPool.pooledBufferCount;
+  int get pooledBufferCount => _recordPool.pooledCount;
 
   /// Advances the GPU buffer quarantine frame fence once per rendered frame.
   void advanceFrame() {
@@ -285,7 +282,7 @@ final class VoxelChunkView implements ChunkMeshSink {
     }
     _frameAdvancedExternally = false;
     if (_dirtyLayers.isEmpty) {
-      _recordPool.trimReady();
+      rawVoxelGpuBufferPool(_recordPool).trimReady();
       return;
     }
     final watch = Stopwatch()..start();
@@ -305,7 +302,7 @@ final class VoxelChunkView implements ChunkMeshSink {
       }
       _dirtyLayers.remove(region);
     }
-    _recordPool.trimReady();
+    rawVoxelGpuBufferPool(_recordPool).trimReady();
   }
 
   List<_ShiftedChunk> _members(ChunkPos region) => [
@@ -483,6 +480,6 @@ final class VoxelChunkView implements ChunkMeshSink {
     }
     _chunks.clear();
     _dirtyLayers.clear();
-    _recordPool.dispose();
+    _recordPool.clear();
   }
 }

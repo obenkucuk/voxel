@@ -1,5 +1,6 @@
 import 'package:test/test.dart';
 import 'package:voxel_engine/core.dart';
+import 'package:voxel_engine/streaming.dart';
 
 void main() {
   test('BoundedChunkTable flat and sparse modes share identical semantics', () {

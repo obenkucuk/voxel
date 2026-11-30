@@ -58,12 +58,12 @@ fvm dart compile exe packages/voxel_engine/tool/benchmark_suite.dart -o /tmp/vox
 
 ### Dalga 2 — Paket Mimarisi, API Sınırları, GPU Gölge Hattı & Kalite Kapıları (P1 / P2)
 
-- [ ] **Çekirdek motor ile RPG/sandbox oyun kitinin ayrılması (`packages/voxel_engine` → `packages/voxel_gameplay`):** `core`, `meshing`, `shape`, `spatial`, `codec`, `worker`, `streaming` çekirdeğinin yalın tutulup; `content/*` (`glider`, `food`, `armor`, `crafting`, `loot`, `inventory`), `signals/*`, `simulation/*`, `worldgen/structures/*` ve `net/*` modüllerinin ayrı bir workspace paketine taşınması (`VoxelModel` üzerindeki statik `VoxelBoxModel` yönlendirmeleri dahil).
-- [ ] **Barrel (`export`) hijyeni ve tam Web (`dart2js` / `dart2wasm`) uyumluluğu:**
+- [x] **Çekirdek motor ile RPG/sandbox oyun kitinin ayrılması (`packages/voxel_engine` → `packages/voxel_gameplay`):** `core`, `meshing`, `shape`, `spatial`, `codec`, `worker`, `streaming` çekirdeğinin yalın tutulup; `content/*` (`glider`, `food`, `armor`, `crafting`, `loot`, `inventory`), `signals/*`, `simulation/*`, `worldgen/structures/*` ve `net/*` modüllerinin ayrı bir workspace paketine taşınması (`VoxelModel` üzerindeki statik `VoxelBoxModel` yönlendirmeleri dahil).
+- [x] **Barrel (`export`) hijyeni ve tam Web (`dart2js` / `dart2wasm`) uyumluluğu:**
   - `net.dart` içindeki koşulsuz `dart:io` bağımlılığının koşullu export veya ayrı paketle izole edilerek `voxel_engine.dart` ve `voxel_scene.dart` ana barrel'larının Web'de derlenir hale getirilmesi,
   - `core.dart` içinden `simulation`, `streaming`, `spatial`, `edit_delta_codec` ve `terrain_chunk_mesher` yeniden-exportlarının çıkarılması; `lib/src/` içindeki gizli `export` satırlarının kaldırılması; `voxel_scene` için bağımsız `listen.dart` barrel'ı eklenmesi,
   - `worker.dart` içindeki iç protokol sembollerinin (`packBytes`, `VoxelWorkerCommand`, `VoxelWorkerService` vb.) dış yüzeyden gizlenmesi ve `architecture_test.dart`'ın `lib/*.dart` barrel'larını da denetlemesi.
-- [ ] **Üçüncü parti ve iç tip sızıntılarının kapatılması (`squadron`, `flutter_scene/src`):**
+- [x] **Üçüncü parti ve iç tip sızıntılarının kapatılması (`squadron`, `flutter_scene/src`):**
   - `VoxelWorkerPool` public metotlarının Squadron `ValueTask<T>` ve exception tipleri yerine motorun kendi hafif iptal edilebilir görev tipini döndürmesi (`cube`'un doğrudan `squadron` bağımlılığının kaldırılması),
   - `voxel_scene` public imzalarında (`VoxelChunkView.recordPool`, `board.dart` içindeki `voxel_gpu_buffers.dart` exportları) sızan `flutter_scene/src/gpu/gpu.dart` iç tiplerinin kapsüllenmesi ve `instanced_terrain_geometry.dart`'taki dosya geneli `ignore_for_file` baskılamasının satır bazına daraltılması.
 - [ ] **Koordinat tiplerinin birleştirilmesi ve ölü mimari adaların temizliği:**

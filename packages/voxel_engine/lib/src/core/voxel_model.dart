@@ -1,13 +1,8 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:vector_math/vector_math.dart';
-
 import 'bounded_chunk_table.dart';
-import 'ivec3.dart';
-import 'voxel_box_model.dart';
 import 'voxel_chunk.dart';
-export 'voxel_chunk.dart';
 
 /// Integer voxel cell coordinate `(x, y, z)`.
 typedef VoxelCell = ({int x, int y, int z});
@@ -218,20 +213,6 @@ class VoxelModel implements VoxelGridReader {
       writer._close();
     }
   }
-
-  /// Directional face shading multipliers forwarded from [VoxelBoxModel].
-  static const List<double> faceTint = VoxelBoxModel.faceTint;
-
-  /// Fills an inclusive voxel box into [out] via [VoxelBoxModel.box].
-  static void box(Map<IVec3, Vector3> out, IVec3 from, IVec3 to, Vector3 color, [double jitter = 0.05]) =>
-      VoxelBoxModel.box(out, from, to, color, jitter);
-
-  /// Mirrors [src] across X via [VoxelBoxModel.mirrorX].
-  static Map<IVec3, Vector3> mirrorX(Map<IVec3, Vector3> src) => VoxelBoxModel.mirrorX(src);
-
-  /// Meshes sparse [voxels] into arrays via [VoxelBoxModel.arrays].
-  static VoxelModelArrays? arrays(Map<IVec3, Vector3> voxels, double scale, [Vector3? origin]) =>
-      VoxelBoxModel.arrays(voxels, scale, origin);
 
   /// Creates an empty bounded voxel model of size `[width] × [height] × [depth]`.
   VoxelModel({required int width, required int height, required int depth})

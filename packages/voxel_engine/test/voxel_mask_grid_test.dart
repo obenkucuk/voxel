@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:test/test.dart';
 import 'package:voxel_engine/core.dart';
 import 'package:voxel_engine/meshing.dart';
+import 'package:voxel_engine/spatial.dart';
 
 double? _bruteRaycast(
   VoxelMaskGrid grid,

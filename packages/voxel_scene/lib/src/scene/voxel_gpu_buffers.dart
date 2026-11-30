@@ -6,19 +6,47 @@ import 'package:flutter_scene/src/gpu/gpu.dart' as scene_gpu;
 import 'package:voxel_engine/core.dart';
 import 'package:voxel_engine/meshing.dart';
 
+/// Opaque frame-quarantined GPU buffer pool shared across board and terrain
+/// instanced renderers without exposing internal `flutter_scene` buffer types.
+final class VoxelGpuBufferPool {
+  VoxelGpuBufferPool._(this._raw);
+
+  final QuarantinedBufferPool<scene_gpu.DeviceBuffer> _raw;
+
+  /// Total bytes currently held in idle pooled GPU buffers.
+  int get pooledBytes => _raw.pooledBytes;
+
+  /// Number of GPU buffers currently held in the pool.
+  int get pooledCount => _raw.pooledBufferCount;
+
+  /// Advances the quarantine frame counter so retired buffers can be reused.
+  void advanceFrame() => _raw.advanceFrame();
+
+  /// Evicts quarantine-ready idle buffers until [pooledBytes] is at most [maxBytes].
+  void trim({int maxBytes = 4 * 1024 * 1024}) => _raw.trimReady(maxBytes: maxBytes);
+
+  /// Immediately releases all pooled GPU buffers and resets accounting.
+  void clear() => _raw.dispose();
+}
+
+/// Package-internal accessor for the underlying quarantined GPU buffer pool.
+QuarantinedBufferPool<scene_gpu.DeviceBuffer> rawVoxelGpuBufferPool(VoxelGpuBufferPool pool) => pool._raw;
+
 /// Creates a quarantined host-visible GPU buffer pool shared across board
 /// ([VoxelGpuRecordStore]) and terrain ([VoxelChunkView]) instanced renderers.
-QuarantinedBufferPool<scene_gpu.DeviceBuffer> createVoxelGpuBufferPool({
+VoxelGpuBufferPool createVoxelGpuBufferPool({
   int quarantineFrames = 4,
   int minBucketBytes = 4096,
   int maxPooledBytes = 32 * 1024 * 1024,
-}) => QuarantinedBufferPool<scene_gpu.DeviceBuffer>(
-  allocate: (capacityBytes) =>
-      scene_gpu.gpuContext.createDeviceBuffer(scene_gpu.StorageMode.hostVisible, capacityBytes),
-  onEvict: scene_gpu.gpuHost.releaseBuffer,
-  quarantineFrames: quarantineFrames,
-  minBucketBytes: minBucketBytes,
-  maxPooledBytes: maxPooledBytes,
+}) => VoxelGpuBufferPool._(
+  QuarantinedBufferPool<scene_gpu.DeviceBuffer>(
+    allocate: (capacityBytes) =>
+        scene_gpu.gpuContext.createDeviceBuffer(scene_gpu.StorageMode.hostVisible, capacityBytes),
+    onEvict: scene_gpu.gpuHost.releaseBuffer,
+    quarantineFrames: quarantineFrames,
+    minBucketBytes: minBucketBytes,
+    maxPooledBytes: maxPooledBytes,
+  ),
 );
 
 /// Process-lifetime static template vertex and index views shared by every
@@ -124,8 +152,8 @@ final class SharedVoxelTemplates {
 /// Quarantined pool of dynamic per-region instance record buffers.
 final class VoxelGpuRecordStore {
   /// Creates a record store backed by [pool] or a default 16 MiB GPU buffer pool.
-  VoxelGpuRecordStore({QuarantinedBufferPool<scene_gpu.DeviceBuffer>? pool})
-    : _pool = pool ?? createVoxelGpuBufferPool(maxPooledBytes: 16 * 1024 * 1024);
+  VoxelGpuRecordStore({VoxelGpuBufferPool? pool})
+    : _pool = (pool ?? createVoxelGpuBufferPool(maxPooledBytes: 16 * 1024 * 1024))._raw;
 
   final QuarantinedBufferPool<scene_gpu.DeviceBuffer> _pool;
 
