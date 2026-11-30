@@ -97,5 +97,5 @@ fvm dart compile exe packages/voxel_engine/tool/benchmark_suite.dart -o /tmp/vox
   - `VoxelBoxModel.arrays` içindeki `12×` `Map<IVec3, Vector3>` hash aramasının yoğun 3B ızgara ve eş-renkli 2B greedy yüz birleştirmesiyle değiştirilmesi.
 - [x] **4.2 `_VoxelBatch` `8 Byte` (`uint32x2`) GPU Instance Kaydı (`voxel_engine`, `voxel_scene`, `cube`):**
   - `VoxelMeshPart.records` yapısının `12 byte` (`float32x3`) yerine `8 byte` (`uint32x2`) tamsayı GPU formatına geçirilerek GPU tamponlarının ve worker transferlerinin **%33** küçültülmesi.
-- [ ] **4.3 `cube` Sıfır-GC İpucu Önbelleği ve Test/Analiz Hijyeni (`cube`):**
-  - `VoxelFaceHintCache` tahsislerinin azaltılması, `cube` içindeki önceden mevcut kırık test ve analiz uyarılarının temizlenmesi.
+- [x] **4.3 `cube` Sıfır-GC İpucu Önbelleği ve Test/Analiz Hijyeni (`cube`):**
+  - `VoxelFaceHintCache` tahsislerinin ve kapanış (closure) ek yükünün temizlenmesi (`Uint32List(128)` bitmask havuzu, `ctz32`, önden getirilen komşu chunk okuyucuları, sıfır-yineleyici yüz görünümü), `cube` içindeki önceden mevcut kırık testlerin (`level_route_restoration_test`, `pre_level_booster_card_test`, `SimDaemonServer`) ve 5 statik analiz uyarısının düzeltilmesi.
