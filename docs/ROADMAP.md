@@ -95,7 +95,7 @@ fvm dart compile exe packages/voxel_engine/tool/benchmark_suite.dart -o /tmp/vox
   - `_RegionMeshCache.syncAndDiff` ve `_meshRoundedRegionCached` içindeki `4,096` hücrelik skaler taramanın `VoxelChunkOccupancy` bitmask farkı (`newBits | oldBits` + `ctz32`) ve `rowOcc` (`Uint32List(1024)`) ile değiştirilmesi,
   - `_CompositeScratch.buildDirectOccupancy` içindeki hücre-bazlı `ctz32` transpoz döngüsünün dallanmasız `32×32` bit-matris transpozu (`transpose32x32`) ve `VoxelStorageMode.uniform` toplu doldurma ile hızlandırılması; `_loadRoundedBlocks` içindeki okunmayan halo taramasının kaldırılması,
   - `VoxelBoxModel.arrays` içindeki `12×` `Map<IVec3, Vector3>` hash aramasının yoğun 3B ızgara ve eş-renkli 2B greedy yüz birleştirmesiyle değiştirilmesi.
-- [ ] **4.2 `_VoxelBatch` `8 Byte` (`uint32x2`) GPU Instance Kaydı (`voxel_engine`, `voxel_scene`, `cube`):**
+- [x] **4.2 `_VoxelBatch` `8 Byte` (`uint32x2`) GPU Instance Kaydı (`voxel_engine`, `voxel_scene`, `cube`):**
   - `VoxelMeshPart.records` yapısının `12 byte` (`float32x3`) yerine `8 byte` (`uint32x2`) tamsayı GPU formatına geçirilerek GPU tamponlarının ve worker transferlerinin **%33** küçültülmesi.
 - [ ] **4.3 `cube` Sıfır-GC İpucu Önbelleği ve Test/Analiz Hijyeni (`cube`):**
   - `VoxelFaceHintCache` tahsislerinin azaltılması, `cube` içindeki önceden mevcut kırık test ve analiz uyarılarının temizlenmesi.

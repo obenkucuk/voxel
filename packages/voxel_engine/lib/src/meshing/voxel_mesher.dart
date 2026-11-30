@@ -121,13 +121,13 @@ final class _RegionMeshCache {
       rounded = job.rounded,
       step = job.step,
       colors = job.renderColors.isEmpty ? const {} : Map.of(job.renderColors),
-      roundedSlices = List<Float32List>.filled(voxelRegionSize, _emptySlice),
+      roundedSlices = List<Uint32List>.filled(voxelRegionSize, _emptySlice),
       dirtyRoundedSlices = Uint8List(voxelRegionSize),
       _cachedChunks = List<VoxelChunkReader?>.filled(8, null),
       _cachedRevs = Int32List(8)..fillRange(0, 8, _revUninitialized),
       _cachedColorRevs = Int32List(8)..fillRange(0, 8, _revUninitialized);
 
-  static final Float32List _emptySlice = Float32List(0);
+  static final Uint32List _emptySlice = Uint32List(0);
   static const int _revEmpty = -1;
   static const int _revUninitialized = -2;
 
@@ -140,7 +140,7 @@ final class _RegionMeshCache {
 
   /// Core `32×32` X-occupancy bitmasks indexed by `(y << 5) | z`.
   final rowOcc = Uint32List(voxelRegionSize * voxelRegionSize);
-  final List<Float32List> roundedSlices;
+  final List<Uint32List> roundedSlices;
   final Uint8List dirtyRoundedSlices;
   final List<VoxelChunkReader?> _cachedChunks;
   final Int32List _cachedRevs;

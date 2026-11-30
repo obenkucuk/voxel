@@ -12,7 +12,7 @@ VoxelMeshJob job(VoxelModel model, {bool rounded = false}) => VoxelMeshJob(
   rounded: rounded,
 );
 
-List<List<double>> records(List<VoxelMeshPart> parts) => [for (final part in parts) part.records.toList()];
+List<List<int>> records(List<VoxelMeshPart> parts) => [for (final part in parts) part.records.toList()];
 
 void main() {
   test('worker keeps incremental region state across immutable arrivals', () async {

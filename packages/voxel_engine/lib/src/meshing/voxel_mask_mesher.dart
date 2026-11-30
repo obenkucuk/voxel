@@ -26,7 +26,7 @@ final class _MaskScratch {
 
 final _maskScratch = _MaskScratch();
 
-/// Builds `12-byte` greedy face [VoxelMeshPart] batches per occupied `32³` region
+/// Builds `8-byte` greedy face [VoxelMeshPart] batches per occupied `32³` region
 /// directly from [grid] using 32-bit binary column culling and CTZ greedy merging.
 List<({ChunkKey region, List<VoxelMeshPart> parts})> meshMaskRegions(VoxelMaskGrid grid, {int rgb = 0xFFFFFF}) {
   if (grid.isEmpty) return const [];
@@ -38,7 +38,7 @@ List<({ChunkKey region, List<VoxelMeshPart> parts})> meshMaskRegions(VoxelMaskGr
 
   final scratch = _maskScratch;
   final out = <({ChunkKey region, List<VoxelMeshPart> parts})>[];
-  final encodedRgb = (rgb & 0xFFFFFF).toDouble();
+  final encodedRgb = rgb & 0xFFFFFF;
 
   for (final region in regions.values) {
     scratch.clear();
@@ -111,17 +111,17 @@ List<({ChunkKey region, List<VoxelMeshPart> parts})> meshMaskRegions(VoxelMaskGr
     final rows = scratch.rows;
 
     var count = 0;
-    var buf = Float32List(192 * 3);
+    var buf = Uint32List(192 * VoxelMeshRecord.wordsPerRecord);
 
     void emitQuad(int axis, int sign, int plane, int u, int v, int du, int dv) {
-      if (count * 3 == buf.length) {
+      if (count * VoxelMeshRecord.wordsPerRecord == buf.length) {
         if (count == maxQuadsPerPart) {
           parts.add(VoxelMeshPart(buf, kind: VoxelMeshKind.faces));
-          buf = Float32List(192 * 3);
+          buf = Uint32List(192 * VoxelMeshRecord.wordsPerRecord);
           count = 0;
         } else {
           final nextCap = (count * 2).clamp(1, maxQuadsPerPart);
-          buf = Float32List(nextCap * 3)..setAll(0, buf);
+          buf = Uint32List(nextCap * VoxelMeshRecord.wordsPerRecord)..setAll(0, buf);
         }
       }
       final subPlane = (plane + (sign > 0 ? 1 : 0)) << 1;
@@ -132,10 +132,9 @@ List<({ChunkKey region, List<VoxelMeshPart> parts})> meshMaskRegions(VoxelMaskGr
         1 => subV | (subPlane << 7) | (subU << 14),
         _ => subU | (subV << 7) | (subPlane << 14),
       };
-      final base = count * 3;
-      buf[base] = (pos | (face << 21)).toDouble();
-      buf[base + 1] = (subDu | (subDv << 7)).toDouble();
-      buf[base + 2] = encodedRgb;
+      final base = count * VoxelMeshRecord.wordsPerRecord;
+      buf[base] = VoxelMeshRecord.packFaceWord0(pos, face, subDu);
+      buf[base + 1] = VoxelMeshRecord.packFaceWord1(encodedRgb, subDv);
       count++;
     }
 
@@ -176,7 +175,8 @@ List<({ChunkKey region, List<VoxelMeshPart> parts})> meshMaskRegions(VoxelMaskGr
       }
     }
     if (count > 0) {
-      final trimmed = count * 3 == buf.length ? buf : (Float32List(count * 3)..setRange(0, count * 3, buf));
+      final wordCount = count * VoxelMeshRecord.wordsPerRecord;
+      final trimmed = wordCount == buf.length ? buf : (Uint32List(wordCount)..setRange(0, wordCount, buf));
       parts.add(VoxelMeshPart(trimmed, kind: VoxelMeshKind.faces));
     }
     if (parts.isNotEmpty) {

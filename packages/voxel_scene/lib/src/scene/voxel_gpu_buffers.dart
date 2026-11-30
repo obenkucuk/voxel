@@ -55,7 +55,6 @@ final class SharedVoxelTemplates {
   SharedVoxelTemplates._({
     required this.roundedVertices,
     required this.roundedIndices,
-    required this.quadVertices,
     required this.quadCornerUint32,
     required this.quadIndices,
   });
@@ -71,16 +70,12 @@ final class SharedVoxelTemplates {
   /// Index buffer view for the rounded-box template mesh.
   final scene_gpu.BufferView roundedIndices;
 
-  /// Float32 corner-code vertex buffer view for unit face quads.
-  final scene_gpu.BufferView quadVertices;
-
-  /// Uint32 corner-index vertex buffer view for instanced terrain quads.
+  /// Uint32 corner-index vertex buffer view for unit face and terrain quads.
   final scene_gpu.BufferView quadCornerUint32;
 
   /// Index buffer view for unit face quads.
   final scene_gpu.BufferView quadIndices;
 
-  static final _quad = Float32List.fromList([0, 1, 2, 3]);
   static final _quadUint32 = Uint32List.fromList([0, 1, 2, 3]);
   static final _quadIdx = Uint16List.fromList([0, 1, 2, 0, 2, 3]);
 
@@ -88,7 +83,7 @@ final class SharedVoxelTemplates {
     final roundedVerts = roundedBoxTemplate.vertices;
     final roundedIdx = roundedBoxTemplate.indices;
 
-    final totalVertBytes = roundedVerts.lengthInBytes + _quad.lengthInBytes + _quadUint32.lengthInBytes;
+    final totalVertBytes = roundedVerts.lengthInBytes + _quadUint32.lengthInBytes;
     final totalIdxBytes = roundedIdx.lengthInBytes + _quadIdx.lengthInBytes;
     final buffers = scene_gpu.createGeometryBuffers(totalVertBytes, totalIdxBytes);
 
@@ -100,14 +95,6 @@ final class SharedVoxelTemplates {
       lengthInBytes: roundedVerts.lengthInBytes,
     );
     vOffset += roundedVerts.lengthInBytes;
-
-    scene_gpu.writeGeometryData(buffers.vertex, _quad, destinationOffsetInBytes: vOffset);
-    final quadVertView = scene_gpu.BufferView(
-      buffers.vertex,
-      offsetInBytes: vOffset,
-      lengthInBytes: _quad.lengthInBytes,
-    );
-    vOffset += _quad.lengthInBytes;
 
     scene_gpu.writeGeometryData(buffers.vertex, _quadUint32, destinationOffsetInBytes: vOffset);
     final quadUint32View = scene_gpu.BufferView(
@@ -142,7 +129,6 @@ final class SharedVoxelTemplates {
     return SharedVoxelTemplates._(
       roundedVertices: roundedVertView,
       roundedIndices: roundedIdxView,
-      quadVertices: quadVertView,
       quadCornerUint32: quadUint32View,
       quadIndices: quadIdxView,
     );
@@ -174,7 +160,7 @@ final class VoxelGpuRecordStore {
   uploadPart(VoxelMeshPart part) {
     final templates = SharedVoxelTemplates.resolve();
     final rounded = part.kind == VoxelMeshKind.roundedCubes;
-    final templateVertices = rounded ? templates.roundedVertices : templates.quadVertices;
+    final templateVertices = rounded ? templates.roundedVertices : templates.quadCornerUint32;
     final vertexCount = rounded ? roundedBoxTemplate.vertices.length ~/ 6 : 4;
     final templateIndices = rounded ? templates.roundedIndices : templates.quadIndices;
 

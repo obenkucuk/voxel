@@ -1,6 +1,6 @@
 // Lightweight depth-only instanced vertex shader for shadow cascades and depth
-// prepass. Unpacks only local geometry position from face_record.xy and skips
-// RGB colour unpack, sRGB conversion, and normal calculation.
+// prepass. Unpacks only local geometry position from face_record and skips RGB
+// colour unpack, sRGB conversion, and normal calculation.
 #include <material_vertex.glsl>
 
 uniform FrameInfo {
@@ -16,24 +16,23 @@ uniform VoxelTransform {
 
 #include <depth_bias.glsl>
 
-in float corner_code;
-in vec3 face_record;
+in uint corner_code;
+in uvec2 face_record;
 
-// Every integer code fits exactly within float32's 24 significant bits.
 void main() {
-  uint code = uint(face_record.x);
-  uint extents = uint(face_record.y);
+  uint code = face_record.x;
+  uint w1 = face_record.y;
   uint face = (code >> 21u) & 7u;
   uint face_axis = face / 2u;
   uint u = (face_axis + 1u) % 3u, v = (face_axis + 2u) % 3u;
-  uint vertex = uint(corner_code);
+  uint vertex = corner_code;
   float cu = vertex == 1u || vertex == 2u ? 1.0 : 0.0;
   float cv = vertex == 2u || vertex == 3u ? 1.0 : 0.0;
   if ((face & 1u) != 0u) cu = 1.0 - cu;
   vec3 position = vec3(float(code & 127u), float((code >> 7u) & 127u),
                         float((code >> 14u) & 127u));
-  position[int(u)] += cu * float(extents & 127u);
-  position[int(v)] += cv * float((extents >> 7u) & 127u);
+  position[int(u)] += cu * float((code >> 24u) & 127u);
+  position[int(v)] += cv * float((w1 >> 24u) & 127u);
   // Subcell coordinates encode even (-face) and odd (+face) cell boundaries;
   // decode them to unit-cell coordinates independent of model_transform scale.
   position = floor((position + 1.0) * 0.5);

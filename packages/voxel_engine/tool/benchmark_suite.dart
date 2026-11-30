@@ -116,7 +116,7 @@ void main(List<String> args) {
   final rng = math.Random(42);
   final results = <Map<String, Object>>[];
 
-  // 1. Greedy Meshing (sharp, 12-byte face records)
+  // 1. Greedy Meshing (sharp, 8-byte face records)
   results.add(
     _measure('meshing.greedy_full_48', () {
       final mesher = VoxelMesher();

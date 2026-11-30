@@ -135,12 +135,14 @@ class TestGeometryFactory extends Fake implements VoxelGeometry {
   }
 }
 
-VoxelMeshPart testMeshPart(VoxelMeshKind kind) =>
-    VoxelMeshPart(Float32List.fromList([0, 4161, 0xFF0000.toDouble()]), kind: kind);
+VoxelMeshPart testMeshPart(VoxelMeshKind kind) => VoxelMeshPart(
+  Uint32List.fromList([VoxelMeshRecord.packRoundedWord0(0, 0, 0, 1, 1), VoxelMeshRecord.packRoundedWord1(0xFF0000, 1)]),
+  kind: kind,
+);
 
 /// Exercises memory policy without allocating large arrays or GPU buffers.
 class SizedPart extends VoxelMeshPart {
-  SizedPart(this.gpuBytes) : super(Float32List(3));
+  SizedPart(this.gpuBytes) : super(Uint32List(2));
   @override
   final int gpuBytes;
 }

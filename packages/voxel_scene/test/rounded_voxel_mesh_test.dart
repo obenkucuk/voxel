@@ -25,6 +25,8 @@ void main() {
     final vertexBuffer = layout.buffers[0];
     expect(vertexBuffer.stepMode, gpu.VertexStepMode.vertex);
     expect(layout.buffers[1].stepMode, gpu.VertexStepMode.instance);
+    expect(layout.buffers[1].strideInBytes, VoxelMeshRecord.bytesPerRecord);
+    expect(layout.buffers[1].attributes.single.format, gpu.VertexFormat.uint32x2);
     final anchorAttribute = vertexBuffer.attributes.singleWhere((a) => a.name == 'box_anchor');
     final normalAttribute = vertexBuffer.attributes.singleWhere((a) => a.name == 'box_normal');
     expect(anchorAttribute.format, gpu.VertexFormat.float32x3);
@@ -98,7 +100,7 @@ void main() {
     final parts = meshVoxelRegion(roundedJob(model));
     expect(parts.map((p) => p.kind), [VoxelMeshKind.roundedCubes]);
     expect(parts[0].count, 8);
-    expect(parts[0].gpuBytes, 8 * 12);
+    expect(parts[0].gpuBytes, 8 * 8);
     expect(parts[0].faceCount, 8 * 62);
     expect(parts[0].triangleCount, 8 * 92);
   });
@@ -110,9 +112,13 @@ void main() {
       ..setBlock(2, 0, 0, 0xFF00FF00);
     final cubes = meshVoxelRegion(roundedJob(model, step: 2)).first;
     expect(cubes.count, 2);
-    expect(cubes.records[2].toInt(), 0x0000FF);
-    expect(cubes.records[1].toInt(), 2 | (2 << 6) | (1 << 12));
-    expect(cubes.records[4].toInt(), 1 | (2 << 6) | (1 << 12));
+    expect(VoxelMeshRecord.rgb(cubes.records[1]), 0x0000FF);
+    expect(VoxelMeshRecord.roundedSizeX(cubes.records[0]), 2);
+    expect(VoxelMeshRecord.roundedSizeY(cubes.records[0]), 2);
+    expect(VoxelMeshRecord.roundedSizeZ(cubes.records[1]), 1);
+    expect(VoxelMeshRecord.roundedSizeX(cubes.records[2]), 1);
+    expect(VoxelMeshRecord.roundedSizeY(cubes.records[2]), 2);
+    expect(VoxelMeshRecord.roundedSizeZ(cubes.records[3]), 1);
   });
 
   test('rounded LOD caps step at sixteen', () {
@@ -123,9 +129,31 @@ void main() {
       final parts = meshVoxelRegion(roundedJob(model, step: step));
       expect(parts.map((p) => p.kind), [VoxelMeshKind.roundedCubes]);
       expect(parts.single.count, 1);
-      final encoded = parts.first.records[1].toInt();
-      expect(encoded & 63, step.clamp(1, 16));
+      expect(VoxelMeshRecord.roundedSizeX(parts.first.records[0]), step.clamp(1, 16));
     }
+  });
+
+  test('VoxelMeshRecord packs and unpacks max-range face and rounded records losslessly', () {
+    const subPos21 = 127 | (127 << 7) | (127 << 14);
+    final f0 = VoxelMeshRecord.packFaceWord0(subPos21, 5, 127);
+    final f1 = VoxelMeshRecord.packFaceWord1(0xFFABCDEF, 127);
+    expect(VoxelMeshRecord.faceSubX(f0), 127);
+    expect(VoxelMeshRecord.faceSubY(f0), 127);
+    expect(VoxelMeshRecord.faceSubZ(f0), 127);
+    expect(VoxelMeshRecord.faceId(f0), 5);
+    expect(VoxelMeshRecord.faceSubDu(f0), 127);
+    expect(VoxelMeshRecord.faceSubDv(f1), 127);
+    expect(VoxelMeshRecord.rgb(f1), 0xABCDEF);
+
+    final r0 = VoxelMeshRecord.packRoundedWord0(31, 31, 31, 63, 63);
+    final r1 = VoxelMeshRecord.packRoundedWord1(0x12ABCDEF, 63);
+    expect(VoxelMeshRecord.roundedX(r0), 31);
+    expect(VoxelMeshRecord.roundedY(r0), 31);
+    expect(VoxelMeshRecord.roundedZ(r0), 31);
+    expect(VoxelMeshRecord.roundedSizeX(r0), 63);
+    expect(VoxelMeshRecord.roundedSizeY(r0), 63);
+    expect(VoxelMeshRecord.roundedSizeZ(r1), 63);
+    expect(VoxelMeshRecord.rgb(r1), 0xABCDEF);
   });
 
   test('native worker transfers rounded part metadata and frozen records', () async {

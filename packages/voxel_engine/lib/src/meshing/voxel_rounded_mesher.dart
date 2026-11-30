@@ -1,7 +1,5 @@
 part of 'voxel_mesher.dart';
 
-const double _unitRoundedSize = (1 | (1 << 6) | (1 << 12)) + 0.0;
-
 /// Rounded facades expose grooves between otherwise buried cells. Emit boxes
 /// in bounded region batches.
 List<VoxelMeshPart> _meshRoundedRegion(VoxelMeshJob job, _CompositeScratch scratch) {
@@ -32,10 +30,8 @@ List<VoxelMeshPart> _meshRoundedRegion(VoxelMeshJob job, _CompositeScratch scrat
         final sx = (job.width - ox - x).clamp(1, step);
         final sy = (job.height - oy - y).clamp(1, step);
         final sz = (job.depth - oz - z).clamp(1, step);
-        final position = x | (y << 5) | (z << 10);
-        final size = sx | (sy << 6) | (sz << 12);
         final outColor = hasRenderColors ? (renderColors[color] ?? color) : color;
-        cubes.record(position, size, outColor & 0xFFFFFF);
+        cubes.record(VoxelMeshRecord.packRoundedWord0(x, y, z, sx, sy), VoxelMeshRecord.packRoundedWord1(outColor, sz));
       }
     }
   }
@@ -85,20 +81,18 @@ List<VoxelMeshPart> _meshRoundedStep1Direct(VoxelMeshJob job, _CompositeScratch 
             bits &= bits - 1;
             final color = c0.get(localRow | lx);
             final outColor = hasRenderColors ? (renderColors[color] ?? color) : color;
-            out[cursor] = (posYZ | lx).toDouble();
-            out[cursor + 1] = _unitRoundedSize;
-            out[cursor + 2] = (outColor & 0xFFFFFF).toDouble();
-            cursor += 3;
+            out[cursor] = (posYZ | lx | VoxelMeshRecord.unitRoundedXYBits).toUnsigned(32);
+            out[cursor + 1] = ((outColor & 0xFFFFFF) | VoxelMeshRecord.unitRoundedZBits).toUnsigned(32);
+            cursor += 2;
           }
         } else {
           for (var lx = 0; lx < run0; lx++) {
             final color = c0.get(localRow | lx);
             if (color == 0) continue;
             final outColor = hasRenderColors ? (renderColors[color] ?? color) : color;
-            out[cursor] = (posYZ | lx).toDouble();
-            out[cursor + 1] = _unitRoundedSize;
-            out[cursor + 2] = (outColor & 0xFFFFFF).toDouble();
-            cursor += 3;
+            out[cursor] = (posYZ | lx | VoxelMeshRecord.unitRoundedXYBits).toUnsigned(32);
+            out[cursor + 1] = ((outColor & 0xFFFFFF) | VoxelMeshRecord.unitRoundedZBits).toUnsigned(32);
+            cursor += 2;
           }
         }
       }
@@ -114,20 +108,18 @@ List<VoxelMeshPart> _meshRoundedStep1Direct(VoxelMeshJob job, _CompositeScratch 
               bits &= bits - 1;
               final color = c1.get(localRow | lx);
               final outColor = hasRenderColors ? (renderColors[color] ?? color) : color;
-              out[cursor] = (posYZ | (16 + lx)).toDouble();
-              out[cursor + 1] = _unitRoundedSize;
-              out[cursor + 2] = (outColor & 0xFFFFFF).toDouble();
-              cursor += 3;
+              out[cursor] = (posYZ | (16 + lx) | VoxelMeshRecord.unitRoundedXYBits).toUnsigned(32);
+              out[cursor + 1] = ((outColor & 0xFFFFFF) | VoxelMeshRecord.unitRoundedZBits).toUnsigned(32);
+              cursor += 2;
             }
           } else {
             for (var lx = 0; lx < run1; lx++) {
               final color = c1.get(localRow | lx);
               if (color == 0) continue;
               final outColor = hasRenderColors ? (renderColors[color] ?? color) : color;
-              out[cursor] = (posYZ | (16 + lx)).toDouble();
-              out[cursor + 1] = _unitRoundedSize;
-              out[cursor + 2] = (outColor & 0xFFFFFF).toDouble();
-              cursor += 3;
+              out[cursor] = (posYZ | (16 + lx) | VoxelMeshRecord.unitRoundedXYBits).toUnsigned(32);
+              out[cursor + 1] = ((outColor & 0xFFFFFF) | VoxelMeshRecord.unitRoundedZBits).toUnsigned(32);
+              cursor += 2;
             }
           }
         }
@@ -160,7 +152,7 @@ List<VoxelMeshPart> _meshRoundedRegionCached(VoxelMeshJob job, _CompositeScratch
   final isValid = cache.valid;
   final xMask = maxX >= 32 ? 0xFFFFFFFF : (1 << maxX) - 1;
 
-  var totalFloats = 0;
+  var totalWords = 0;
   for (var y = 0; y < maxY; y++) {
     if (!isValid || dirtySlices[y] != 0) {
       var cursor = 0;
@@ -177,20 +169,19 @@ List<VoxelMeshPart> _meshRoundedRegionCached(VoxelMeshJob job, _CompositeScratch
           bits &= bits - 1;
           final color = source[rowOff | x];
           final outColor = hasRenderColors ? (renderColors[color] ?? color) : color;
-          sliceBuf[cursor] = (posYZ | x).toDouble();
-          sliceBuf[cursor + 1] = _unitRoundedSize;
-          sliceBuf[cursor + 2] = (outColor & 0xFFFFFF).toDouble();
-          cursor += 3;
+          sliceBuf[cursor] = (posYZ | x | VoxelMeshRecord.unitRoundedXYBits).toUnsigned(32);
+          sliceBuf[cursor + 1] = ((outColor & 0xFFFFFF) | VoxelMeshRecord.unitRoundedZBits).toUnsigned(32);
+          cursor += 2;
         }
       }
       slices[y] = cursor == 0 ? _RegionMeshCache._emptySlice : sliceBuf.sublist(0, cursor);
       cache.rebuiltSlices++;
     }
-    totalFloats += slices[y].length;
+    totalWords += slices[y].length;
   }
 
-  if (totalFloats == 0) return const [];
-  final result = Float32List(totalFloats);
+  if (totalWords == 0) return const [];
+  final result = Uint32List(totalWords);
   var offset = 0;
   for (var y = 0; y < maxY; y++) {
     final slice = slices[y];

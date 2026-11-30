@@ -75,15 +75,15 @@ class VoxelGeometry {
 
   static const _corner = VertexBufferDescriptor(
     strideInBytes: 4,
-    attributes: [VertexAttributeDescriptor(name: 'corner_code', format: gpu.VertexFormat.float32)],
+    attributes: [VertexAttributeDescriptor(name: 'corner_code', format: gpu.VertexFormat.uint32)],
   );
   static const _faces = VertexLayoutDescriptor(
     buffers: [
       _corner,
       VertexBufferDescriptor(
-        strideInBytes: 12,
+        strideInBytes: 8,
         stepMode: gpu.VertexStepMode.instance,
-        attributes: [VertexAttributeDescriptor(name: 'face_record', format: gpu.VertexFormat.float32x3)],
+        attributes: [VertexAttributeDescriptor(name: 'face_record', format: gpu.VertexFormat.uint32x2)],
       ),
     ],
   );
@@ -99,9 +99,9 @@ class VoxelGeometry {
         ],
       ),
       VertexBufferDescriptor(
-        strideInBytes: 12,
+        strideInBytes: 8,
         stepMode: gpu.VertexStepMode.instance,
-        attributes: [VertexAttributeDescriptor(name: 'face_record', format: gpu.VertexFormat.float32x3)],
+        attributes: [VertexAttributeDescriptor(name: 'face_record', format: gpu.VertexFormat.uint32x2)],
       ),
     ],
   );

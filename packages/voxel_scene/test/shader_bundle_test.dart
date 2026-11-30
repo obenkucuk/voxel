@@ -46,7 +46,8 @@ void main() {
     expect(voxelBundleAscii, contains('VoxelRoundedDepth'));
 
     final voxelVert = File('shaders/voxel_faces.vert').readAsStringSync();
-    expect(voxelVert, contains('in vec3 face_record;'));
+    expect(voxelVert, contains('in uint corner_code;'));
+    expect(voxelVert, contains('in uvec2 face_record;'));
     expect(voxelVert, contains('floor((position + 1.0) * 0.5)'));
     expect(voxelVert, contains('ApplyDepthBias('));
     expect(voxelVert, contains('float depth_bias;'));
@@ -54,15 +55,18 @@ void main() {
     expect(voxelVert, isNot(contains('pitch')));
 
     final voxelRoundedVert = File('shaders/voxel_rounded.vert').readAsStringSync();
+    expect(voxelRoundedVert, contains('in uvec2 face_record;'));
     expect(voxelRoundedVert, contains('ApplyDepthBias('));
     expect(voxelRoundedVert, contains('float depth_bias;'));
 
     for (final path in ['shaders/voxel_faces_depth.vert', 'shaders/voxel_rounded_depth.vert']) {
       final source = File(path).readAsStringSync();
+      expect(source, contains('in uvec2 face_record;'), reason: path);
       expect(source, contains('ApplyDepthBias('), reason: path);
       expect(source, contains('v_normal = vec3(0.0);'), reason: path);
       expect(source, contains('v_color = vec4(0.0);'), reason: path);
       expect(source, isNot(contains('pow(')), reason: path);
+      expect(source, isNot(contains('0xFFFFFFu')), reason: path);
       expect(source, isNot(contains('face_record.z')), reason: path);
     }
 

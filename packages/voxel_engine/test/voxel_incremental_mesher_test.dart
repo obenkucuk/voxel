@@ -29,7 +29,7 @@ void same(VoxelMesher mesher, VoxelMeshJob input) {
   expect(actual.map((p) => p.kind), expected.map((p) => p.kind));
   expect(actual.length, expected.length);
   for (var i = 0; i < expected.length; i++) {
-    Uint8List bytes(Float32List f) => Uint8List.view(f.buffer, f.offsetInBytes, f.lengthInBytes);
+    Uint8List bytes(Uint32List f) => Uint8List.view(f.buffer, f.offsetInBytes, f.lengthInBytes);
     expect(bytes(actual[i].records), bytes(expected[i].records), reason: 'part $i / ${input.region}');
   }
 }

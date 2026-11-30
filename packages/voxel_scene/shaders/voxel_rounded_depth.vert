@@ -19,14 +19,15 @@ uniform VoxelTransform {
 
 in vec3 box_anchor;
 in vec3 box_normal;
-in vec3 face_record;
+in uvec2 face_record;
 
 void main() {
-  uint code = uint(face_record.x), size = uint(face_record.y);
-  vec3 cell = vec3(float(code & 31u), float((code >> 5u) & 31u),
-                   float((code >> 10u) & 31u));
-  vec3 cells = vec3(float(size & 63u), float((size >> 6u) & 63u),
-                    float((size >> 12u) & 63u));
+  uint w0 = face_record.x;
+  uint w1 = face_record.y;
+  vec3 cell = vec3(float(w0 & 31u), float((w0 >> 5u) & 31u),
+                   float((w0 >> 10u) & 31u));
+  vec3 cells = vec3(float((w0 >> 15u) & 63u), float((w0 >> 21u) & 63u),
+                    float((w1 >> 24u) & 63u));
   float radius = voxel.shape.x;
   vec3 center = cell + cells * 0.5;
   vec3 position = center + box_anchor * (cells * 0.5 - vec3(radius)) +

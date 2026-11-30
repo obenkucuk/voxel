@@ -20,8 +20,8 @@ final class _CompositeScratch {
 
   // Reusable flat output buffers for step-1 rounded meshing (max 32^3 cubes,
   // 1024 cubes per Y slice). Avoids _MeshWriter doubling & tail compaction.
-  final _roundedOut = Float32List(voxelRegionSize * voxelRegionSize * voxelRegionSize * 3);
-  final _roundedSliceBuf = Float32List(voxelRegionSize * voxelRegionSize * 3);
+  final _roundedOut = Uint32List(voxelRegionSize * voxelRegionSize * voxelRegionSize * VoxelMeshRecord.wordsPerRecord);
+  final _roundedSliceBuf = Uint32List(voxelRegionSize * voxelRegionSize * VoxelMeshRecord.wordsPerRecord);
 
   void loadBlocksOnly(VoxelMeshJob job, {bool downsample = false}) {
     final ox = job.region.x * voxelRegionSize;

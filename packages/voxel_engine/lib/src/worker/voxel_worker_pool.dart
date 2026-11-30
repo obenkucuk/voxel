@@ -708,7 +708,7 @@ class _Worker extends Worker {
       final parts = [
         for (var i = 0; i < records.length; i++)
           VoxelMeshPart(
-            Float32List.sublistView(unpackBytes(records[i] as Object)),
+            Uint32List.sublistView(unpackBytes(records[i] as Object)),
             kind: VoxelMeshKind.values[kinds[i]],
           ),
       ];

@@ -63,16 +63,16 @@ void main() {
       for (final part in parts) {
         expect(part.kind, VoxelMeshKind.faces);
         expect(part.records.buffer.lengthInBytes, part.gpuBytes);
-        for (var i = 0; i < part.records.length; i += 3) {
-          final code = part.records[i].toInt();
-          final extents = part.records[i + 1].toInt();
-          final rgb = part.records[i + 2].toInt();
-          final face = (code >> 21) & 7;
+        for (var i = 0; i < part.records.length; i += VoxelMeshRecord.wordsPerRecord) {
+          final w0 = part.records[i];
+          final w1 = part.records[i + 1];
+          final rgb = VoxelMeshRecord.rgb(w1);
+          final face = VoxelMeshRecord.faceId(w0);
           final axis = face ~/ 2;
           final u = (axis + 1) % 3, v = (axis + 2) % 3;
-          final pos = [code & 127, (code >> 7) & 127, (code >> 14) & 127];
-          final du = extents & 127;
-          final dv = (extents >> 7) & 127;
+          final pos = [VoxelMeshRecord.faceSubX(w0), VoxelMeshRecord.faceSubY(w0), VoxelMeshRecord.faceSubZ(w0)];
+          final du = VoxelMeshRecord.faceSubDu(w0);
+          final dv = VoxelMeshRecord.faceSubDv(w1);
           double decode(int q) => (q >> 1) + (q & 1).toDouble();
           final width = decode(pos[u] + du) - decode(pos[u]);
           final height = decode(pos[v] + dv) - decode(pos[v]);
@@ -108,11 +108,11 @@ void main() {
       }
       expect(surfaceAreaByFaceAndColor(directParts), isNotEmpty, reason: 'step=$step');
       for (final part in directParts) {
-        for (var i = 0; i < part.records.length; i += 3) {
-          final code = part.records[i].toInt();
-          final face = (code >> 21) & 7;
+        for (var i = 0; i < part.records.length; i += VoxelMeshRecord.wordsPerRecord) {
+          final w0 = part.records[i];
+          final face = VoxelMeshRecord.faceId(w0);
           final axis = face ~/ 2;
-          final boundaryParity = (code >> (axis * 7)) & 1;
+          final boundaryParity = (w0 >> (axis * 7)) & 1;
           final normalJoint = boundaryParity ^ ((face & 1) ^ 1);
           expect(normalJoint, 0);
         }
@@ -187,14 +187,14 @@ void main() {
               );
               for (final p in sharp) {
                 expect(p.kind, VoxelMeshKind.faces);
-                sharpQuads += p.records.length ~/ 3;
+                sharpQuads += p.records.length ~/ VoxelMeshRecord.wordsPerRecord;
               }
               final rounded = meshVoxelRegion(
                 VoxelMeshJob(region: region, chunks: chunks, width: w, height: h, depth: d, step: step, rounded: true),
               );
               for (final p in rounded) {
                 expect(p.kind, VoxelMeshKind.roundedCubes);
-                roundedCubes += p.records.length ~/ 3;
+                roundedCubes += p.records.length ~/ VoxelMeshRecord.wordsPerRecord;
               }
             }
           }

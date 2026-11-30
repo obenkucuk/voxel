@@ -82,7 +82,7 @@ void main() {
     expect(greedyMaskFaces(sparse), hasLength(12));
   });
 
-  test('meshMaskRegions emits valid 12-byte VoxelFaces covering exact exposed faces across region seams', () {
+  test('meshMaskRegions emits valid 8-byte VoxelFaces covering exact exposed faces across region seams', () {
     final grid = VoxelMaskGrid(
       width: 40,
       height: 8,
@@ -105,17 +105,17 @@ void main() {
       final oz = entry.region.z * voxelRegionSize;
       for (final part in entry.parts) {
         expect(part.kind, VoxelMeshKind.faces);
-        for (var k = 0; k < part.records.length; k += 3) {
-          final code = part.records[k].toInt();
-          final extents = part.records[k + 1].toInt();
-          final rgb = part.records[k + 2].toInt();
+        for (var k = 0; k < part.records.length; k += VoxelMeshRecord.wordsPerRecord) {
+          final w0 = part.records[k];
+          final w1 = part.records[k + 1];
+          final rgb = VoxelMeshRecord.rgb(w1);
           expect(rgb, 0x384048);
-          final x = (code & 127) ~/ 2 + ox;
-          final y = ((code >> 7) & 127) ~/ 2 + oy;
-          final z = ((code >> 14) & 127) ~/ 2 + oz;
-          final face = (code >> 21) & 7;
-          final du = (extents & 127) ~/ 2;
-          final dv = ((extents >> 7) & 127) ~/ 2;
+          final x = VoxelMeshRecord.faceSubX(w0) ~/ 2 + ox;
+          final y = VoxelMeshRecord.faceSubY(w0) ~/ 2 + oy;
+          final z = VoxelMeshRecord.faceSubZ(w0) ~/ 2 + oz;
+          final face = VoxelMeshRecord.faceId(w0);
+          final du = VoxelMeshRecord.faceSubDu(w0) ~/ 2;
+          final dv = VoxelMeshRecord.faceSubDv(w1) ~/ 2;
           final axis = face ~/ 2;
           final sign = face.isEven ? 1 : -1;
           final coords = [x, y, z];

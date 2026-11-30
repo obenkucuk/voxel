@@ -10,8 +10,8 @@ final class _MeshWriter {
     }
   }
 
-  static final Float32List _sharedStaging = Float32List(maxQuadsPerPart * 3);
-  static final Float32List _emptyRecords = Float32List(0);
+  static final Uint32List _sharedStaging = Uint32List(maxQuadsPerPart * VoxelMeshRecord.wordsPerRecord);
+  static final Uint32List _emptyRecords = Uint32List(0);
   static bool _sharedInUse = false;
 
   final Map<int, int> renderColors;
@@ -20,7 +20,7 @@ final class _MeshWriter {
   static const int _initialCapacity = 256;
   final parts = <VoxelMeshPart>[];
   int _capacity = 0, _count = 0;
-  Float32List _records = _emptyRecords;
+  Uint32List _records = _emptyRecords;
   bool _usingShared = false;
 
   @pragma('vm:prefer-inline')
@@ -31,22 +31,19 @@ final class _MeshWriter {
     if (_count == _capacity) {
       _capacity = _capacity == 0 ? _initialCapacity : _capacity * 2;
       if (_capacity > maxQuadsPerPart) _capacity = maxQuadsPerPart;
-      _records = Float32List(_capacity * 3)..setAll(0, _records);
+      _records = Uint32List(_capacity * VoxelMeshRecord.wordsPerRecord)..setAll(0, _records);
     }
   }
 
-  // All mesh kinds use the same three-float record and bounded part size.
-  // Write directly into the eventual output buffer instead of staging boxed
-  // doubles and copying each part through an intermediate sublist.
+  // All mesh kinds use the same two-uint32 (8-byte) record and bounded part size.
   @pragma('vm:prefer-inline')
   @pragma('dart2js:tryInline')
   @pragma('wasm:prefer-inline')
-  void record(int position, int geometry, int color) {
+  void record(int word0, int word1) {
     _ensureCapacity();
-    final base = _count * 3;
-    _records[base] = position.toDouble();
-    _records[base + 1] = geometry.toDouble();
-    _records[base + 2] = color.toDouble();
+    final base = _count * VoxelMeshRecord.wordsPerRecord;
+    _records[base] = word0;
+    _records[base + 1] = word1;
     _count++;
   }
 
@@ -56,11 +53,16 @@ final class _MeshWriter {
       var offset = 0;
       while (offset < source.length) {
         _ensureCapacity();
-        final available = (_capacity - _count) * 3;
-        final count = source.length - offset < available ? source.length - offset : available;
-        _records.setRange(_count * 3, _count * 3 + count, source, offset);
-        _count += count ~/ 3;
-        offset += count;
+        final available = (_capacity - _count) * VoxelMeshRecord.wordsPerRecord;
+        final words = source.length - offset < available ? source.length - offset : available;
+        _records.setRange(
+          _count * VoxelMeshRecord.wordsPerRecord,
+          _count * VoxelMeshRecord.wordsPerRecord + words,
+          source,
+          offset,
+        );
+        _count += words >>> 1;
+        offset += words;
       }
     }
   }
@@ -75,11 +77,8 @@ final class _MeshWriter {
       1 => v | (plane << 7) | (u << 14),
       _ => u | (v << 7) | (plane << 14),
     };
-    record(
-      position | (face << 21),
-      du | (dv << 7),
-      (_hasRenderColors ? (renderColors[color] ?? color) : color) & 0xFFFFFF,
-    );
+    final resolved = _hasRenderColors ? (renderColors[color] ?? color) : color;
+    record(VoxelMeshRecord.packFaceWord0(position, face, du), VoxelMeshRecord.packFaceWord1(resolved, dv));
   }
 
   void _flush() {
@@ -87,9 +86,10 @@ final class _MeshWriter {
     // Native transfer copies only the view, but web returns these buffers
     // directly. Compact a partial tail so small meshes do not retain the
     // writer's minimum capacity; full non-shared parts already own an exact buffer.
+    final wordCount = _count * VoxelMeshRecord.wordsPerRecord;
     final records = !_usingShared && _count == _capacity
         ? _records
-        : (Float32List(_count * 3)..setRange(0, _count * 3, _records));
+        : (Uint32List(wordCount)..setRange(0, wordCount, _records));
     parts.add(VoxelMeshPart(records, kind: kind));
     _count = 0;
     if (!_usingShared) {
