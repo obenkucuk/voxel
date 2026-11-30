@@ -1,8 +1,6 @@
 import 'package:test/test.dart';
-import 'package:voxel_engine/src/core/voxel_chunk.dart';
-import 'package:voxel_engine/src/core/voxel_model.dart';
-import 'package:voxel_engine/src/meshing/voxel_mesh_types.dart';
-import 'package:voxel_engine/src/meshing/voxel_mesher.dart';
+import 'package:voxel_engine/core.dart';
+import 'package:voxel_engine/meshing.dart';
 
 const _interior = (x: 1, y: 1, z: 1);
 const _color = 0xFF123456;

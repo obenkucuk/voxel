@@ -203,7 +203,7 @@ void main() {
     await finish([testMeshPart(VoxelMeshKind.roundedCubes)]);
     expect(worker.jobs, hasLength(2));
     expect(factory.created, isEmpty);
-    for (var i = 1; i < VoxelRenderer.maxReadyMeshes; i++) {
+    for (var i = 1; i < VoxelRendererConfig.defaults.maxReadyMeshes; i++) {
       await finish([testMeshPart(VoxelMeshKind.roundedCubes)]);
     }
     expect(worker.jobs, hasLength(4));
@@ -238,7 +238,7 @@ void main() {
   test('topology changes expire all queued results before any upload', () async {
     useRegionFixture(1);
     tick();
-    for (var i = 0; i < VoxelRenderer.maxReadyMeshes; i++) {
+    for (var i = 0; i < VoxelRendererConfig.defaults.maxReadyMeshes; i++) {
       await finish([testMeshPart(VoxelMeshKind.roundedCubes)]);
     }
     renderer.setShape(const VoxelBlockShape());
@@ -253,7 +253,7 @@ void main() {
     useRegionFixture(1);
     factory.createMicros = 0;
     tick();
-    await finish([SizedPart(VoxelRenderer.readyMeshBudgetBytes)]);
+    await finish([SizedPart(VoxelRendererConfig.defaults.readyMeshBudgetBytes)]);
     expect(worker.jobs, hasLength(1));
     expect(renderer.measurementStats['readyMeshResults'], 1);
     tick();
@@ -315,7 +315,7 @@ void main() {
     final cell = (x: key.x * 32 + 16, y: key.y * 32 + 16, z: key.z * 32 + 16);
     renderer.model.setBlock(cell.x, cell.y, cell.z, 0xff00ff00);
     renderer.invalidate(VoxelChange(chunks: {(x: cell.x ~/ 16, y: cell.y ~/ 16, z: cell.z ~/ 16)}, cells: [cell]));
-    final largeBytes = VoxelRenderer.meshBudgetBytes - 4 * megabyte;
+    final largeBytes = VoxelRendererConfig.defaults.meshBudgetBytes - 4 * megabyte;
     await finish([SizedPart(largeBytes)]);
     expect(renderer.measurementStats['readyMeshResults'], 1);
     expect(renderer.measurementStats['pendingUploadBytesEstimate'], largeBytes);

@@ -103,7 +103,7 @@ class VoxelBody {
     return near > 0.0 ? near : 0.0;
   }
 
-  /// Integrates gravity for [dt] seconds into [velocity.y].
+  /// Integrates gravity for [dt] seconds into `velocity.y`.
   void applyGravity(double dt) {
     if (inLiquid && !wading) {
       velocity.y = (velocity.y - liquidGravity * dt).clamp(-3.0, double.infinity);

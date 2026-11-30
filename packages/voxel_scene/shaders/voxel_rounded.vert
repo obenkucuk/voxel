@@ -1,18 +1,21 @@
+#include <material_vertex.glsl>
+
 uniform FrameInfo {
   mat4 camera_transform;
   vec3 camera_position;
+  float depth_bias;
 } frame_info;
-uniform VoxelTransform { mat4 model_transform; vec4 shape; } voxel;
+
+uniform VoxelTransform {
+  mat4 model_transform;
+  vec4 shape;
+} voxel;
+
+#include <depth_bias.glsl>
+
 in vec3 box_anchor;
 in vec3 box_normal;
 in vec3 face_record;
-out vec3 v_position;
-out vec3 v_normal;
-out vec3 v_viewvector;
-out vec2 v_texture_coords;
-out vec2 v_texture_coords_1;
-out vec4 v_color;
-out vec4 v_tangent;
 void main() {
   uint code = uint(face_record.x), size = uint(face_record.y);
   vec3 cell = vec3(float(code & 31u), float((code >> 5u) & 31u),
@@ -37,5 +40,7 @@ void main() {
                          step(vec3(0.04045), srgb));
   v_color = vec4(linear_rgb, 1.0);
   v_tangent = vec4(0.0);
-  gl_Position = frame_info.camera_transform * world_position;
+  vec3 draw_position = ApplyDepthBias(
+      world_position.xyz, frame_info.camera_transform, frame_info.camera_position, frame_info.depth_bias);
+  gl_Position = frame_info.camera_transform * vec4(draw_position, 1.0);
 }

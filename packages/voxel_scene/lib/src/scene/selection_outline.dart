@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_scene/scene.dart';
 import 'package:vector_math/vector_math.dart';
 import 'package:voxel_engine/shape.dart';
@@ -24,8 +25,9 @@ import 'box_mesh.dart';
 /// they outline.
 class SelectionOutline {
   /// Twelve sticks of [color], hidden until [show]. Add [node] to the scene.
-  SelectionOutline({Vector4? color})
-    : _stick = UnlitMaterial()
+  SelectionOutline({Vector4? color, @visibleForTesting Geometry Function(List<Aabb3>)? buildGeometry})
+    : _buildGeometry = buildGeometry ?? BoxMesh.geometry,
+      _stick = UnlitMaterial()
         ..baseColorFactor = color ?? Vector4(0.75, 0.75, 0.75, 1)
         ..vertexColorWeight = 0.0
         ..depthBias = depthBias;
@@ -46,6 +48,7 @@ class SelectionOutline {
     ..visible = false
     ..shadowCastingMode = ShadowCastingMode.off;
   final UnlitMaterial _stick;
+  final Geometry Function(List<Aabb3>) _buildGeometry;
 
   /// The skeleton of each box size shown so far.
   final Map<(double, double, double), Mesh> _meshes = {};
@@ -65,7 +68,7 @@ class SelectionOutline {
     final size = (b.x1 - b.x0, b.y1 - b.y0, b.z1 - b.z0);
     if (size == _size) return;
     _size = size;
-    node.mesh = _meshes[size] ??= Mesh(BoxMesh.geometry(stickBoxes(b)), _stick);
+    node.mesh = _meshes[size] ??= Mesh(_buildGeometry(stickBoxes(b)), _stick);
   }
 
   /// Hides the skeleton.

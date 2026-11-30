@@ -3,7 +3,7 @@ import 'structure.dart';
 
 /// A whole world described as data: its terrain, biomes, ores, caves and
 /// structures, with blocks named by string. [compile] turns it into a
-/// [ChunkGenerator] against a game's block ids.
+/// `ChunkGenerator` against a game's block ids.
 ///
 /// ```dart
 /// const world = WorldGenSpec(

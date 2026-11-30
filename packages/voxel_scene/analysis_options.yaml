@@ -13,4 +13,7 @@ analyzer:
 
 linter:
   rules:
+    - avoid_dynamic_calls
+    - comment_references
     - public_member_api_docs
+    - unawaited_futures

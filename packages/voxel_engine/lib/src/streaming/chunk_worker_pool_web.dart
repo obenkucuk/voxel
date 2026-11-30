@@ -1,8 +1,8 @@
 import 'dart:async';
-import 'dart:math' as math;
 import 'dart:typed_data';
 
 import '../core/lru_cache.dart';
+import '../core/voxel_worker_sizing.dart';
 import '../meshing/terrain_chunk_mesher.dart';
 import '../meshing/terrain_quad_record.dart';
 import 'chunk_streamer.dart';
@@ -10,6 +10,10 @@ import 'chunk_worker_config.dart';
 
 /// Web-safe fallback [ChunkWorkerPool] implementing [RevisionAwareChunkJobs]
 /// without `dart:io` or `dart:isolate`.
+///
+/// Mirrors the native `Isolate.spawn` pool API used for arbitrary user
+/// [ChunkGenerator] closures (contrast `VoxelWorkerPool`, which uses Squadron
+/// for cross-platform Native + Web Worker board meshing and visibility).
 final class ChunkWorkerPool implements RevisionAwareChunkJobs {
   /// Creates a web fallback worker pool with [config] and logical [workers]
   /// count (defaulting to [defaultWorkers]).
@@ -25,7 +29,7 @@ final class ChunkWorkerPool implements RevisionAwareChunkJobs {
   static int get defaultWorkers => 1;
 
   /// Computes the recommended worker count for a machine with [cores] CPUs.
-  static int workersFor(int cores) => math.max(1, cores * 2 ~/ 3);
+  static int workersFor(int cores) => VoxelWorkerSizing.workersForCores(cores);
 
   /// Maximum number of cached column revisions tracked by the pool.
   static const int maxCachedColumnsPerWorker = 256;
@@ -56,7 +60,7 @@ final class ChunkWorkerPool implements RevisionAwareChunkJobs {
   int get inflight => _inflight;
 
   /// Deterministic spatial shard index in `0 ..< workers` for chunk `([cx], [cz])`.
-  int shardForChunk(int cx, int cz) => (((cx * 73856093) ^ (cz * 83492791)) & 0x7fffffff) % workers;
+  int shardForChunk(int cx, int cz) => VoxelWorkerSizing.spatialShard2D(cx, cz, workers);
 
   /// Initializes the local generator and mesher instances.
   Future<void> start() async {

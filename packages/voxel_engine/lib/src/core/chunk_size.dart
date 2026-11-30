@@ -34,45 +34,6 @@ abstract final class ChunkSize {
   static int index(int x, int y, int z) => x + sizeX * (z + sizeZ * y);
 }
 
-/// A streaming column chunk position `(cx, cz)` in chunks.
-typedef ChunkPos = ({int x, int z});
-
-/// Zero-cost 52-bit JS-safe packed 2D column chunk key (`[-33554432, 33554431]`/axis).
-extension type const PackedChunkPos(int raw) {
-  static const int _bias = 0x2000000; // 1 << 25
-  static const int _stride = 0x4000000; // 1 << 26
-
-  /// Packs signed column chunk coordinates `([cx], [cz])` into a 52-bit integer key.
-  @pragma('vm:prefer-inline')
-  @pragma('dart2js:tryInline')
-  @pragma('wasm:prefer-inline')
-  factory PackedChunkPos.fromCoords(int cx, int cz) => PackedChunkPos((cx + _bias) * _stride + (cz + _bias));
-
-  /// Packs a [ChunkPos] record into a 52-bit integer key.
-  @pragma('vm:prefer-inline')
-  @pragma('dart2js:tryInline')
-  @pragma('wasm:prefer-inline')
-  factory PackedChunkPos.fromPos(ChunkPos pos) => PackedChunkPos.fromCoords(pos.x, pos.z);
-
-  /// Unpacked signed chunk X coordinate.
-  @pragma('vm:prefer-inline')
-  @pragma('dart2js:tryInline')
-  @pragma('wasm:prefer-inline')
-  int get x => (raw ~/ _stride) - _bias;
-
-  /// Unpacked signed chunk Z coordinate.
-  @pragma('vm:prefer-inline')
-  @pragma('dart2js:tryInline')
-  @pragma('wasm:prefer-inline')
-  int get z => (raw % _stride) - _bias;
-
-  /// Unpacks this key into a [ChunkPos] record.
-  @pragma('vm:prefer-inline')
-  @pragma('dart2js:tryInline')
-  @pragma('wasm:prefer-inline')
-  ChunkPos get toChunkPos => (x: x, z: z);
-}
-
 /// Packed `(sky, block)` light sample for a cell, `0..15` each.
 typedef CellLight = ({int sky, int block});
 

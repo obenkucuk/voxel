@@ -6,9 +6,11 @@ import 'package:squadron/squadron.dart';
 
 import '../codec/voxel_compiled_codec.dart';
 import '../core/voxel_chunk.dart';
+import '../core/voxel_coords.dart';
 import '../core/voxel_mask_grid.dart';
 import '../core/voxel_model.dart';
 import '../core/voxel_preparation_profile.dart';
+import '../core/voxel_worker_sizing.dart';
 import '../meshing/voxel_mesh_types.dart';
 import 'voxel_task.dart';
 import 'voxel_worker.dart';
@@ -51,10 +53,16 @@ Future<DecodedCompiledVoxel> decodeCompiledVoxelAsset(
   }
 }
 
-/// Application-owned, bounded Squadron pool. Scene sessions never own threads.
-/// Each shard is a 1-worker Squadron WorkerPool (`maxParallel: 1`), enabling
-/// deterministic region affinity for `_RegionMeshCache` hits while keeping full
-/// Squadron lifecycle, load-balancing overflow, and pending task cancellation.
+/// Application-owned, bounded Squadron pool for cross-platform Native + Web
+/// Worker board meshing, asset decoding, and visibility scans. Scene sessions
+/// never own threads. Each shard is a 1-worker Squadron `WorkerPool`
+/// (`maxParallel: 1`), enabling deterministic region affinity for
+/// `_RegionMeshCache` hits while keeping full Squadron lifecycle,
+/// load-balancing overflow, and pending task cancellation.
+///
+/// Uses Squadron (fixed entrypoint) rather than `ChunkWorkerPool`'s raw
+/// `Isolate.spawn`, which handles arbitrary user-supplied `ChunkGenerator`
+/// closures on native platforms.
 class VoxelWorkerPool {
   /// Default board-game profile (`1..2` workers): Shard 0 keeps visibility scans
   /// hot while Shard 1 prioritizes live edit remeshing.
@@ -173,7 +181,7 @@ class VoxelWorkerPool {
 
   /// Deterministic spatial shard index for [region] in `0 ..< workerCount`.
   int shardIndexForRegion(ChunkKey region) =>
-      (((region.x * 73856093) ^ (region.y * 19349663) ^ (region.z * 83492791)) & 0x7fffffff) % _shards.length;
+      VoxelWorkerSizing.spatialShard3D(region.x, region.y, region.z, _shards.length);
 
   _Pool _selectMeshShard(ChunkKey region) {
     if (_shards.length == 1) return _shards[0];

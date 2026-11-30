@@ -1,5 +1,14 @@
 include: package:lints/recommended.yaml
 
 analyzer:
+  language:
+    strict-casts: true
+    strict-raw-types: true
   exclude:
     - reference/**
+
+linter:
+  rules:
+    - avoid_dynamic_calls
+    - comment_references
+    - unawaited_futures

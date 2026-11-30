@@ -3,56 +3,7 @@ import 'dart:typed_data';
 
 import 'bounded_chunk_table.dart';
 import 'voxel_chunk.dart';
-
-/// Integer voxel cell coordinate `(x, y, z)`.
-typedef VoxelCell = ({int x, int y, int z});
-
-/// Integer chunk coordinate `(x, y, z)` in 16-cell chunk space.
-typedef ChunkKey = ({int x, int y, int z});
-
-/// Zero-cost 51-bit packed chunk coordinate key (17 bits/axis, safe on both
-/// native 64-bit ints and JavaScript 53-bit numbers; up to 2M cells per axis).
-/// Supports non-negative chunk/region coordinates in `[0, 131071]`.
-extension type const PackedChunkKey(int raw) {
-  static const _stride = 131072; // 1 << 17
-  static const _strideSq = _stride * _stride;
-
-  /// Packs non-negative chunk coordinates `([cx], [cy], [cz])` into a 51-bit key.
-  @pragma('vm:prefer-inline')
-  @pragma('dart2js:tryInline')
-  @pragma('wasm:prefer-inline')
-  factory PackedChunkKey.fromCoords(int cx, int cy, int cz) => PackedChunkKey(cx + (cy + cz * _stride) * _stride);
-
-  /// Packs a [ChunkKey] record into a 51-bit key.
-  @pragma('vm:prefer-inline')
-  @pragma('dart2js:tryInline')
-  @pragma('wasm:prefer-inline')
-  factory PackedChunkKey.fromKey(ChunkKey key) => PackedChunkKey.fromCoords(key.x, key.y, key.z);
-
-  /// Unpacked chunk X coordinate.
-  @pragma('vm:prefer-inline')
-  @pragma('dart2js:tryInline')
-  @pragma('wasm:prefer-inline')
-  int get x => raw % _stride;
-
-  /// Unpacked chunk Y coordinate.
-  @pragma('vm:prefer-inline')
-  @pragma('dart2js:tryInline')
-  @pragma('wasm:prefer-inline')
-  int get y => (raw ~/ _stride) % _stride;
-
-  /// Unpacked chunk Z coordinate.
-  @pragma('vm:prefer-inline')
-  @pragma('dart2js:tryInline')
-  @pragma('wasm:prefer-inline')
-  int get z => raw ~/ _strideSq;
-
-  /// Unpacks this key into a [ChunkKey] record.
-  @pragma('vm:prefer-inline')
-  @pragma('dart2js:tryInline')
-  @pragma('wasm:prefer-inline')
-  ChunkKey get toChunkKey => (x: x, y: y, z: z);
-}
+import 'voxel_coords.dart';
 
 /// Summary of chunks, cells, and structural flags affected by a [VoxelModel] mutation.
 class VoxelChange {
@@ -81,7 +32,7 @@ class VoxelChange {
 }
 
 /// Read-only chunked voxel grid contract shared by [VoxelModel],
-/// [VoxelWorldGrid], and worker snapshot mirrors during raycasting.
+/// `VoxelMaskGrid`, and worker snapshot mirrors during raycasting.
 abstract interface class VoxelGridReader {
   /// Inclusive minimum X cell coordinate of the grid bounds.
   int get minX;

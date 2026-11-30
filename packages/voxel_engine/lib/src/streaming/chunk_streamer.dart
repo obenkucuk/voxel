@@ -7,6 +7,7 @@ import '../codec/edit_delta_codec.dart';
 import '../core/chunk_size.dart';
 import '../core/ivec3.dart';
 import '../core/voxel_block_table.dart';
+import '../core/voxel_coords.dart';
 import '../meshing/terrain_quad_record.dart';
 
 /// Exception thrown by [ChunkJobs] when a queued job is intentionally dropped

@@ -2,11 +2,12 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import '../core/chunk_size.dart';
+import '../core/voxel_render_shape.dart';
 import 'terrain_mesher_scratch.dart';
 import 'terrain_quad_record.dart';
 
 /// Lowered top height of a surface liquid cell with no matching liquid above.
-const double terrainLiquidTop = 0.875;
+const double terrainLiquidTop = VoxelShapeSpecs.liquidTopHeight;
 
 /// Greedy merge key bit marking a lowered surface liquid face.
 const int terrainKeyLowered = 1 << 24;

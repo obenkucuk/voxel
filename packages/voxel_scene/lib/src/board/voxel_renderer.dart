@@ -13,6 +13,7 @@ import 'package:voxel_engine/worker.dart';
 import 'voxel_cold_cache.dart';
 import 'voxel_geometry.dart';
 import 'voxel_lod_recovery.dart';
+import 'voxel_material.dart';
 import 'voxel_mesh_dispatcher.dart';
 import 'voxel_region_heap.dart';
 import 'voxel_renderer_config.dart';
@@ -58,26 +59,6 @@ final class VoxelRenderer {
     _dispatcher.initPreparation(_regions.length, parallelPreparation: parallelPreparation);
   }
 
-  /// Default resident mesh memory budget in bytes for native platforms.
-  static const highMeshBudgetBytes = 64 * 1024 * 1024;
-
-  /// Default resident mesh memory budget in bytes for constrained platforms.
-  static const lowMeshBudgetBytes = 32 * 1024 * 1024;
-
-  /// Platform-aware resident mesh memory ceiling (32 MiB on Web, 64 MiB on native).
-  static int get meshBudgetBytes => VoxelRendererConfig.defaults.meshBudgetBytes;
-
-  /// Default maximum number of ready and in-flight meshes in steady state.
-  static const maxReadyMeshes = 4;
-
-  /// Default maximum number of ready and in-flight meshes during preparation.
-  static const maxPreparationMeshes = 16;
-
-  /// Default maximum total bytes of meshes queued for GPU upload.
-  static const readyMeshBudgetBytes = 8 * 1024 * 1024;
-
-  /// Default per-frame CPU time budget for GPU uploads, in microseconds.
-  static const uploadBudgetMicros = 2500;
   static const _supportedDetailSteps = [1, 2, 4, 8, 16, 32];
 
   /// The voxel model being rendered.
@@ -110,8 +91,8 @@ final class VoxelRenderer {
   /// Root scene graph node containing all resident region meshes.
   final root = Node();
 
-  /// Shared PBR material applied to all voxel mesh primitives.
-  final PreprocessedMaterial material;
+  /// Shared material applied to all voxel mesh primitives.
+  final Material material;
 
   final _profile = VoxelRendererProfile();
   final VoxelColdCache _coldCache;
@@ -413,7 +394,7 @@ final class VoxelRenderer {
   }
 
   void _updateMaterialParams() {
-    material.parameters.setFloat('rounded_surface', roundingShading ? 1 : 0);
+    VoxelMaterial.setRoundingShading(material, roundingShading);
   }
 
   Node _buildPartNode(VoxelMeshPart part) {

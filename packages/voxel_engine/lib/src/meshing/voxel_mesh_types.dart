@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import '../core/voxel_chunk.dart';
+import '../core/voxel_coords.dart';
 import '../core/voxel_model.dart';
 
 /// Side length in voxels of a single meshed voxel region (`32×32×32`).

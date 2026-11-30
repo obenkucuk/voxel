@@ -85,6 +85,72 @@ enum VoxelShapeKind {
   custom,
 }
 
+/// Single source of truth for non-cube voxel shape proportions in normalized
+/// `0..1` cell space, shared across rendering, selection boxes, and collision.
+abstract final class VoxelShapeSpecs {
+  /// Thickness of panel blocks (`3/16`).
+  static const double panelThickness = 0.1875;
+
+  /// Top height of bottom slabs (`8/16`).
+  static const double slabHeight = 0.5;
+
+  /// Top height of floor wires and flat rails (`2/16`).
+  static const double wireHeight = 0.125;
+
+  /// Top bounding height of sloped rails (`7/8`).
+  static const double railSlopeHeight = 0.875;
+
+  /// Top height of uncovered surface liquid cells (`7/8`).
+  static const double liquidTopHeight = 0.875;
+
+  /// Minimum X/Z bound of a standing fence post (`6/16`).
+  static const double fencePostMin = 0.375;
+
+  /// Maximum X/Z bound of a standing fence post (`10/16`).
+  static const double fencePostMax = 0.625;
+
+  /// Depth of ladder geometry against its host wall.
+  static const double ladderDepth = 0.12;
+
+  /// Minimum horizontal rail coordinate of a ladder (`3/16`).
+  static const double ladderRailMin = 0.1875;
+
+  /// Maximum horizontal rail coordinate of a ladder (`13/16`).
+  static const double ladderRailMax = 0.8125;
+
+  /// Minimum X/Z bound of a standing torch.
+  static const double torchMin = 0.4;
+
+  /// Maximum X/Z bound of a standing torch.
+  static const double torchMax = 0.6;
+
+  /// Height of a standing torch.
+  static const double torchHeight = 0.62;
+
+  /// Minimum Y bound of a wall-mounted torch.
+  static const double wallTorchMinY = 0.3;
+
+  /// Maximum Y bound of a wall-mounted torch.
+  static const double wallTorchMaxY = 0.85;
+
+  /// Depth of a wall-mounted torch from its host wall.
+  static const double wallTorchDepth = 0.2;
+
+  /// Half-width of crossed-quad plants (`grass`, `saplings`).
+  static const double crossHalfWidth = 0.28;
+
+  /// Half-width of flower blossoms.
+  static const double flowerHalfWidth = 0.14;
+
+  /// Top height of flower blocks.
+  static const double flowerHeight = 0.62;
+
+  /// Deterministic jittered `(cx, cz)` cell-local center for plants and flowers
+  /// at local `([lx], [y], [lz])`.
+  static ({double cx, double cz}) plantCenterOffset(int lx, int y, int lz) =>
+      (cx: 0.5 + ((lx * 7 + lz * 13 + y) % 5) * 0.06 - 0.12, cz: 0.5 + ((lx * 3 + lz * 11) % 5) * 0.06 - 0.12);
+}
+
 /// An axis-aligned collision box in normalized `0..1` block space (or greater,
 /// e.g. `y1 = 1.5` for fence animal barriers).
 final class CollisionBox {
@@ -95,10 +161,17 @@ final class CollisionBox {
   static const CollisionBox full = CollisionBox(0, 0, 0, 1, 1, 1);
 
   /// Bottom slab `y = 0..0.5`.
-  static const CollisionBox bottomHalf = CollisionBox(0, 0, 0, 1, 0.5, 1);
+  static const CollisionBox bottomHalf = CollisionBox(0, 0, 0, 1, VoxelShapeSpecs.slabHeight, 1);
 
   /// Standing fence post `x = 0.375..0.625`, `y = 0..1`, `z = 0.375..0.625`.
-  static const CollisionBox fencePost = CollisionBox(0.375, 0, 0.375, 0.625, 1, 0.625);
+  static const CollisionBox fencePost = CollisionBox(
+    VoxelShapeSpecs.fencePostMin,
+    0,
+    VoxelShapeSpecs.fencePostMin,
+    VoxelShapeSpecs.fencePostMax,
+    1,
+    VoxelShapeSpecs.fencePostMax,
+  );
 
   /// Minimum X coordinate in cell space.
   final double x0;
@@ -269,10 +342,22 @@ final class VoxelRenderShape {
     return switch (kind) {
       VoxelShapeKind.slab => const [CollisionBox.bottomHalf],
       VoxelShapeKind.fence => const [CollisionBox.fencePost],
-      VoxelShapeKind.stairsN => const [CollisionBox.bottomHalf, CollisionBox(0, 0.5, 0, 1, 1, 0.5)],
-      VoxelShapeKind.stairsS => const [CollisionBox.bottomHalf, CollisionBox(0, 0.5, 0.5, 1, 1, 1)],
-      VoxelShapeKind.stairsE => const [CollisionBox.bottomHalf, CollisionBox(0.5, 0.5, 0, 1, 1, 1)],
-      VoxelShapeKind.stairsW => const [CollisionBox.bottomHalf, CollisionBox(0, 0.5, 0, 0.5, 1, 1)],
+      VoxelShapeKind.stairsN => const [
+        CollisionBox.bottomHalf,
+        CollisionBox(0, VoxelShapeSpecs.slabHeight, 0, 1, 1, VoxelShapeSpecs.slabHeight),
+      ],
+      VoxelShapeKind.stairsS => const [
+        CollisionBox.bottomHalf,
+        CollisionBox(0, VoxelShapeSpecs.slabHeight, VoxelShapeSpecs.slabHeight, 1, 1, 1),
+      ],
+      VoxelShapeKind.stairsE => const [
+        CollisionBox.bottomHalf,
+        CollisionBox(VoxelShapeSpecs.slabHeight, VoxelShapeSpecs.slabHeight, 0, 1, 1, 1),
+      ],
+      VoxelShapeKind.stairsW => const [
+        CollisionBox.bottomHalf,
+        CollisionBox(0, VoxelShapeSpecs.slabHeight, 0, VoxelShapeSpecs.slabHeight, 1, 1),
+      ],
       VoxelShapeKind.custom => List<CollisionBox>.unmodifiable([for (final box in subBoxes) box.toCollisionBox()]),
       _ => const [CollisionBox.full],
     };

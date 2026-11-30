@@ -1,4 +1,5 @@
 import 'voxel_mesh_types.dart' show voxelRegionSize;
+import '../core/voxel_coords.dart';
 import '../core/voxel_model.dart';
 
 /// Separates conservative region membership from a mesh's actual input halo.

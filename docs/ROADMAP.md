@@ -66,13 +66,13 @@ fvm dart compile exe packages/voxel_engine/tool/benchmark_suite.dart -o /tmp/vox
 - [x] **Üçüncü parti ve iç tip sızıntılarının kapatılması (`squadron`, `flutter_scene/src`):**
   - `VoxelWorkerPool` public metotlarının Squadron `ValueTask<T>` ve exception tipleri yerine motorun kendi hafif iptal edilebilir görev tipini döndürmesi (`cube`'un doğrudan `squadron` bağımlılığının kaldırılması),
   - `voxel_scene` public imzalarında (`VoxelChunkView.recordPool`, `board.dart` içindeki `voxel_gpu_buffers.dart` exportları) sızan `flutter_scene/src/gpu/gpu.dart` iç tiplerinin kapsüllenmesi ve `instanced_terrain_geometry.dart`'taki dosya geneli `ignore_for_file` baskılamasının satır bazına daraltılması.
-- [ ] **Koordinat tiplerinin birleştirilmesi ve ölü mimari adaların temizliği:**
+- [x] **Koordinat tiplerinin birleştirilmesi ve ölü mimari adaların temizliği:**
   - `VoxelCell`, `ChunkKey`, `IVec3`, `PackedChunkKey` vb. 8 farklı tamsayı koordinat temsilinin sıfır maliyetli `extension type` (`CellCoord`, `ChunkCoord`, `RegionCoord`) ile tip-güvenli hale getirilmesi,
   - Üretimde çağrıcısı olmayan `VoxelWorldGrid` / `VoxelWorldQuery`, `VoxelShapePrimitive` ve `VoxelRayIndex._depthPages` yapılarının entegre edilmesi veya silinmesi; `VoxelShapeKind` kutu ölçülerinin tek kaynakta toplanması; `VoxelMaskGrid`'in `BoundedChunkTable` ile birleştirilmesi; `ChunkWorkerPool` ile `VoxelWorkerPool` ikiliğinin giderilmesi.
-- [ ] **`_VoxelBatch` `depthOnlyVertex`, `depthBias` ve birinci sınıf `VoxelMaterial` (`voxel_scene`):**
+- [x] **`_VoxelBatch` `depthOnlyVertex`, `depthBias` ve birinci sınıf `VoxelMaterial` (`voxel_scene`):**
   - `InstancedTerrainGeometry`'de olduğu gibi `_VoxelBatch` için de sRGB `pow(2.4)` ve normal hesabını atlayan hafif `depthOnlyVertex` gölge/derinlik shader'ı eklenmesi ve `depthBias` parametresinin bağlanması,
   - Board yüzey malzemesinin `voxel_scene` içinde birinci sınıf kapsüllenmesi; `VoxelRenderer` üzerindeki mükerrer `VoxelRendererConfig` sabitlerinin kaldırılması; `tool/build_shaders.dart` içindeki sabit `darwin-x64` yolunun tüm masaüstü mimarileriyle uyumlu hale getirilmesi.
-- [ ] **Statik analiz ve test kapsamının sertleştirilmesi:**
+- [x] **Statik analiz ve test kapsamının sertleştirilmesi:**
   - Kök ve paket `analysis_options.yaml` dosyalarına `comment_references`, `avoid_dynamic_calls`, `unawaited_futures`, `@immutable` / `@internal` disiplinlerinin eklenmesi; `fast_noise_lite.dart` ve `spatial.dart` dokümantasyon referanslarının düzeltilmesi,
   - `voxel_engine/test/` içindeki 15 test dosyasının `src/` yerine public barrel importlarına geçirilmesi; `shader_bundle_test.dart`'ın `voxel.shaderbundle` sembollerini ve derleme güncelliğini doğrulaması; `voxel_scene/src/scene/*` bileşenleri için birim testlerin tamamlanması.
 

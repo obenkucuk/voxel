@@ -522,7 +522,7 @@ final class SpecGenerator implements ChunkGenerator {
     return spec.seaLevel + 1;
   }
 
-  /// [dimension] is a router's ([DimensionGenerator]): one spec is one
+  /// [dimension] is a router's (`DimensionGenerator`): one spec is one
   /// dimension.
   @override
   Uint8List generateIn(int chunkX, int chunkZ, int dimension) {

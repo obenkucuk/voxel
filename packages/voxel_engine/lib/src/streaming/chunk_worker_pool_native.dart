@@ -1,10 +1,10 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
-import 'dart:math' as math;
 import 'dart:typed_data';
 
 import '../core/lru_cache.dart';
+import '../core/voxel_worker_sizing.dart';
 import '../meshing/terrain_chunk_mesher.dart';
 import '../meshing/terrain_quad_record.dart';
 import 'chunk_streamer.dart';
@@ -20,11 +20,16 @@ final class _Worker {
   final LruCache<int, int> cachedRevisions = LruCache(maxEntries: ChunkWorkerPool.maxCachedColumnsPerWorker);
 }
 
-/// Worker isolate pool implementing [RevisionAwareChunkJobs] with:
+/// Native `Isolate.spawn` worker pool implementing [RevisionAwareChunkJobs] with:
 /// - least-loaded scheduling for stateless [generate] jobs
 /// - **strict spatial shard pinning** (`shardForChunk(cx, cz)`) for [mesh] jobs
 /// - **per-worker LRU column revision caching**, eliding transfer of unchanged
 ///   32 KB neighbour column volumes across remeshes and adjacent chunks.
+///
+/// Uses raw `dart:isolate` rather than Squadron so arbitrary user-supplied
+/// [ChunkGenerator] closures can be sent directly across isolate startup
+/// handshakes without fixed Web Worker entrypoints (contrast `VoxelWorkerPool`,
+/// which targets cross-platform Native + Web Worker board meshing/visibility).
 final class ChunkWorkerPool implements RevisionAwareChunkJobs {
   /// Creates a worker pool with [config] and [workers] isolates (defaulting to
   /// [defaultWorkers]).
@@ -40,7 +45,7 @@ final class ChunkWorkerPool implements RevisionAwareChunkJobs {
   static int get defaultWorkers => workersFor(Platform.numberOfProcessors);
 
   /// Computes the recommended worker count for a machine with [cores] CPUs.
-  static int workersFor(int cores) => math.max(1, cores * 2 ~/ 3);
+  static int workersFor(int cores) => VoxelWorkerSizing.workersForCores(cores);
 
   /// Max cached `32 KB` columns held per worker isolate (`8 MB` per worker).
   static const int maxCachedColumnsPerWorker = 256;
@@ -70,7 +75,7 @@ final class ChunkWorkerPool implements RevisionAwareChunkJobs {
   int get columnCacheMisses => _columnCacheMisses;
 
   /// Deterministic spatial shard index in `0 ..< workers` for chunk `(cx, cz)`.
-  int shardForChunk(int cx, int cz) => (((cx * 73856093) ^ (cz * 83492791)) & 0x7fffffff) % _workers.length;
+  int shardForChunk(int cx, int cz) => VoxelWorkerSizing.spatialShard2D(cx, cz, _workers.length);
 
   /// Spawns all worker isolates and waits for each to report ready.
   Future<void> start() async {

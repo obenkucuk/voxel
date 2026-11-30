@@ -5,6 +5,7 @@ import 'package:squadron/squadron.dart';
 
 import '../core/bounded_chunk_table.dart';
 import '../core/voxel_chunk.dart';
+import '../core/voxel_coords.dart';
 import '../core/voxel_preparation_profile.dart';
 import '../codec/vox_reader.dart';
 import '../core/voxel_chunk_snapshot.dart';

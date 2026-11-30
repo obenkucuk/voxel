@@ -1,7 +1,28 @@
+import 'dart:collection';
+
 import 'package:test/test.dart';
 import 'package:vector_math/vector_math.dart';
 import 'package:voxel_engine/core.dart';
 import 'package:voxel_engine/spatial.dart';
+
+final class _MemoryQuery implements VoxelQuery {
+  _MemoryQuery(this.table);
+
+  @override
+  final VoxelBlockTable table;
+  final Map<IVec3, int> cells = HashMap();
+
+  void setCell(int x, int y, int z, int id) {
+    if (id == 0) {
+      cells.remove(IVec3(x, y, z));
+    } else {
+      cells[IVec3(x, y, z)] = id;
+    }
+  }
+
+  @override
+  int getBlockXYZ(int x, int y, int z) => cells[IVec3(x, y, z)] ?? 0;
+}
 
 void main() {
   const airId = 0;
@@ -60,25 +81,24 @@ void main() {
   });
 
   test('fenceJoinsAt, ladderBoxAt, and VoxelBody swept collision behave consistently', () {
-    final grid = VoxelWorldGrid(ringSize: 8, sectionsY: 2);
-    final query = VoxelWorldQuery(grid, table);
+    final query = _MemoryQuery(table);
 
     // Build a stone floor at y = 0 from x = -4..8, z = -4..8
     for (var x = -4; x <= 8; x++) {
       for (var z = -4; z <= 8; z++) {
-        grid.setCell(x, 0, z, stoneId);
+        query.setCell(x, 0, z, stoneId);
       }
     }
     // Slab step at (3, 1, 0), fence at (5, 1, 0) joined to stone at (6, 1, 0),
     // ladder at (2, 1, 2) on west wall stone (1, 1, 2).
-    grid.setCell(3, 1, 0, slabId);
-    grid.setCell(5, 1, 0, fenceId);
-    grid.setCell(6, 1, 0, stoneId);
-    grid.setCell(1, 1, 2, stoneId);
-    grid.setCell(2, 1, 2, ladderId);
+    query.setCell(3, 1, 0, slabId);
+    query.setCell(5, 1, 0, fenceId);
+    query.setCell(6, 1, 0, stoneId);
+    query.setCell(1, 1, 2, stoneId);
+    query.setCell(2, 1, 2, ladderId);
     // 2-deep water pool at (0..1, 1..2, -2).
-    grid.setCell(0, 1, -2, waterId);
-    grid.setCell(0, 2, -2, waterId);
+    query.setCell(0, 1, -2, waterId);
+    query.setCell(0, 2, -2, waterId);
 
     expect(fenceJoinsAt(query, 5, 1, 0), FenceJoin.east);
     final fenceBarrierBoxes = collisionBoxesAt(query, 5, 1, 0, fenceBarrier: true);
@@ -132,14 +152,13 @@ void main() {
       ),
     ]);
 
-    final grid = VoxelWorldGrid(ringSize: 8, sectionsY: 2);
-    final query = VoxelWorldQuery(grid, subStepTable);
+    final query = _MemoryQuery(subStepTable);
 
     // Thin vertical panel at x = 3, y = 1..2, z = 0 (thickness 1/16 = 0.0625).
-    grid.setCell(3, 1, 0, panelId);
-    grid.setCell(3, 2, 0, panelId);
+    query.setCell(3, 1, 0, panelId);
+    query.setCell(3, 2, 0, panelId);
     // Half slab at (0, 1, 0) with open space below (solidFloorBelowZero = false).
-    grid.setCell(0, 1, 0, slabId);
+    query.setCell(0, 1, 0, slabId);
 
     final body = VoxelBody()
       ..setup(query, 0.3, 1.75)

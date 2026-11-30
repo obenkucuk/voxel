@@ -1,8 +1,10 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'bounded_chunk_table.dart';
 import 'voxel_bit_ops.dart';
 import 'voxel_chunk.dart';
+import 'voxel_coords.dart';
 import 'voxel_model.dart';
 
 /// A merged exterior rectangle in integer grid boundary coordinates.
@@ -24,7 +26,7 @@ final class VoxelMaskGrid implements VoxelGridReader {
     if (width <= 0 || height <= 0 || depth <= 0) {
       throw ArgumentError('Grid dimensions must be positive.');
     }
-    final chunks = <int, VoxelMaskChunk>{};
+    final table = BoundedChunkTable<VoxelMaskChunk>(width: width, height: height, depth: depth);
     var count = 0;
     for (final cell in cells) {
       final x = cell.x, y = cell.y, z = cell.z;
@@ -32,8 +34,11 @@ final class VoxelMaskGrid implements VoxelGridReader {
         throw ArgumentError.value(cell, 'cells', 'Cell outside grid.');
       }
       final cx = x >> 4, cy = y >> 4, cz = z >> 4;
-      final key = packChunkKey(cx, cy, cz);
-      final chunk = chunks.putIfAbsent(key, () => VoxelMaskChunk._(cx, cy, cz));
+      var chunk = table.at(cx, cy, cz);
+      if (chunk == null) {
+        chunk = VoxelMaskChunk._(cx, cy, cz);
+        table.setAt(cx, cy, cz, chunk);
+      }
       final lx = x & 15, ly = y & 15, lz = z & 15;
       final index = (ly << 8) | (lz << 4) | lx;
       final word = index >> 5;
@@ -45,33 +50,10 @@ final class VoxelMaskGrid implements VoxelGridReader {
       chunk.subMask[ly >> 3] |= 1 << (((ly & 4) << 2) | ((lz >> 2) << 2) | (lx >> 2));
       count++;
     }
-    final chunksX = (width + 15) >> 4;
-    final chunksY = (height + 15) >> 4;
-    final chunksZ = (depth + 15) >> 4;
-    final totalChunks = chunksX * chunksY * chunksZ;
-    List<VoxelMaskChunk?>? flatChunks;
-    if (totalChunks <= _maxFlatChunks) {
-      flatChunks = List<VoxelMaskChunk?>.filled(totalChunks, null);
-      for (final c in chunks.values) {
-        flatChunks[(c.cy * chunksZ + c.cz) * chunksX + c.cx] = c;
-      }
-    }
-    return VoxelMaskGrid._(width, height, depth, count, chunksX, chunksY, chunksZ, chunks, flatChunks);
+    return VoxelMaskGrid._(width, height, depth, count, table);
   }
 
-  VoxelMaskGrid._(
-    this.width,
-    this.height,
-    this.depth,
-    this.length,
-    this._chunksX,
-    this._chunksY,
-    this._chunksZ,
-    this._chunks,
-    this._flatChunks,
-  );
-
-  static const int _maxFlatChunks = 4096;
+  VoxelMaskGrid._(this.width, this.height, this.depth, this.length, this._table);
 
   /// Board dimensions in integer grid cells.
   @override
@@ -92,9 +74,7 @@ final class VoxelMaskGrid implements VoxelGridReader {
 
   /// Total occupied cell count.
   final int length;
-  final int _chunksX, _chunksY, _chunksZ;
-  final Map<int, VoxelMaskChunk> _chunks;
-  final List<VoxelMaskChunk?>? _flatChunks;
+  final BoundedChunkTable<VoxelMaskChunk> _table;
   List<VoxelCell>? _cellsCache;
 
   /// Whether the grid contains zero occupied cells.
@@ -104,7 +84,7 @@ final class VoxelMaskGrid implements VoxelGridReader {
   bool get isNotEmpty => length != 0;
 
   /// All occupied `16³` chunks keyed by [packChunkKey].
-  Iterable<VoxelMaskChunk> get chunks => _chunks.values;
+  Iterable<VoxelMaskChunk> get chunks => _table.values;
 
   /// Looks up an occupied `16³` chunk by chunk coordinates, or `null` if air.
   @override
@@ -112,14 +92,10 @@ final class VoxelMaskGrid implements VoxelGridReader {
   @pragma('dart2js:tryInline')
   @pragma('wasm:prefer-inline')
   VoxelMaskChunk? chunkAt(int cx, int cy, int cz) {
-    if (cx < 0 || cy < 0 || cz < 0 || cx >= _chunksX || cy >= _chunksY || cz >= _chunksZ) {
+    if (cx < 0 || cy < 0 || cz < 0 || cx >= _table.chunksX || cy >= _table.chunksY || cz >= _table.chunksZ) {
       return null;
     }
-    final flat = _flatChunks;
-    if (flat != null) {
-      return flat[(cy * _chunksZ + cz) * _chunksX + cx];
-    }
-    return _chunks[packChunkKey(cx, cy, cz)];
+    return _table.at(cx, cy, cz);
   }
 
   @override
@@ -143,9 +119,7 @@ final class VoxelMaskGrid implements VoxelGridReader {
     if (x < 0 || y < 0 || z < 0 || x >= width || y >= height || z >= depth) {
       return false;
     }
-    final cx = x >> 4, cy = y >> 4, cz = z >> 4;
-    final flat = _flatChunks;
-    final chunk = flat != null ? flat[(cy * _chunksZ + cz) * _chunksX + cx] : _chunks[packChunkKey(cx, cy, cz)];
+    final chunk = _table.at(x >> 4, y >> 4, z >> 4);
     return chunk != null && chunk.containsLocal(x & 15, y & 15, z & 15);
   }
 
@@ -154,7 +128,7 @@ final class VoxelMaskGrid implements VoxelGridReader {
 
   /// Invokes [action] for every occupied `(x, y, z)` cell without building lists.
   void forEachCell(void Function(int x, int y, int z) action) {
-    for (final chunk in _chunks.values) {
+    for (final chunk in _table.values) {
       chunk.forEachGlobalCell(action);
     }
   }
@@ -220,9 +194,9 @@ final class VoxelMaskGrid implements VoxelGridReader {
 
     final maxX = width - 1, maxY = height - 1, maxZ = depth - 1;
     final posX = dx > 0 ? 1 : 0, posY = dy > 0 ? 1 : 0, posZ = dz > 0 ? 1 : 0;
-    final flat = _flatChunks;
-    final chunksX = _chunksX, chunksZ = _chunksZ;
-    final chunks = _chunks;
+    final table = _table;
+    final flat = table.flatChunks;
+    final chunksX = table.chunksX, chunksZ = table.chunksZ;
     var t = near;
     while (t <= far) {
       final gx = ox + dx * t;
@@ -262,7 +236,9 @@ final class VoxelMaskGrid implements VoxelGridReader {
       final sameChunk = (lowX >> 4) == (highX >> 4) && (lowY >> 4) == (highY >> 4) && (lowZ >> 4) == (highZ >> 4);
       if (sameChunk) {
         final cx = lowX >> 4, cy = lowY >> 4, cz = lowZ >> 4;
-        final chunk = flat != null ? flat[(cy * chunksZ + cz) * chunksX + cx] : chunks[packChunkKey(cx, cy, cz)];
+        final chunk = flat != null
+            ? flat[(cy * chunksZ + cz) * chunksX + cx]
+            : table.byPacked(packChunkKey(cx, cy, cz));
         if (chunk == null) {
           if (t >= far) return null;
           final parallelBoundary =
@@ -326,7 +302,7 @@ final class VoxelMaskGrid implements VoxelGridReader {
 
 /// One occupied `16³` bitmask chunk with a `4×4×4` subchunk summary mask.
 /// Implements [VoxelChunkReader] so [VoxelMaskGrid] plugs directly into
-/// [raycastVoxels] and [ParallelOrderedRaycaster] without copying into a
+/// `raycastVoxels` and `ParallelOrderedRaycaster` without copying into a
 /// 32-bit [VoxelModel].
 final class VoxelMaskChunk implements VoxelChunkReader {
   VoxelMaskChunk._(this.cx, this.cy, this.cz);

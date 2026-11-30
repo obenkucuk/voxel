@@ -1,5 +1,5 @@
-import 'package:voxel_engine/src/core/voxel_model.dart';
 import 'package:test/test.dart';
+import 'package:voxel_engine/core.dart';
 
 void main() {
   const red = 0xFFFF0000;

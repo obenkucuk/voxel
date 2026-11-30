@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 
-import '../core/voxel_model.dart';
+import '../core/voxel_coords.dart';
 import '../meshing/voxel_mesh_types.dart';
 
 /// Exception thrown when a [VoxelTask] is canceled or its worker pool terminates.

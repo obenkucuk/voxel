@@ -17,8 +17,8 @@ class TreeBlocks {
   final int vines;
 }
 
-/// Tree shapes drawn on a [TreeCanvas] at the stump ([x], [y], [z]), where
-/// [y] is the first air cell above the ground. `hsh` is the tree's own roll
+/// Tree shapes drawn on a [TreeCanvas] at the stump `(x, y, z)`, where
+/// `y` is the first air cell above the ground. `hsh` is the tree's own roll
 /// (a scatter grid's spot hash), so the same tree is drawn in every chunk.
 ///
 /// Every shape joins its blocks by faces: a diagonal step is taken one axis

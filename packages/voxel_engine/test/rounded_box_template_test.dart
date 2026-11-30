@@ -1,7 +1,7 @@
 import 'dart:io';
 
-import 'package:voxel_engine/src/shape/rounded_box_template.dart';
 import 'package:test/test.dart';
+import 'package:voxel_engine/shape.dart';
 
 void main() {
   // Frozen pre-indexing triangle soup, in native float32 byte order on the

@@ -4,7 +4,7 @@ import 'dart:typed_data';
 /// A message: a JSON object whose `t` names its type.
 typedef NetMessage = Map<String, Object?>;
 
-/// Callback invoked for each incoming [NetMessage] on a [NetConnection].
+/// Callback invoked for each incoming [NetMessage] on a `NetConnection`.
 typedef NetHandler = void Function(NetMessage message);
 
 /// A [NetMessage] encoded once for the wire: its JSON line, newline included,

@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import '../core/voxel_chunk.dart';
+import '../core/voxel_coords.dart';
 import '../core/voxel_model.dart';
 import 'voxel_gzip.dart';
 

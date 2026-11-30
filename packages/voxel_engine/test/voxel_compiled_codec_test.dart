@@ -2,10 +2,9 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
-import 'package:voxel_engine/src/codec/vox_reader.dart';
-import 'package:voxel_engine/src/codec/voxel_compiled_codec.dart';
-import 'package:voxel_engine/src/core/voxel_model.dart';
 import 'package:test/test.dart';
+import 'package:voxel_engine/codec.dart';
+import 'package:voxel_engine/core.dart';
 
 import 'fixtures/vox_loading_fixtures.dart';
 

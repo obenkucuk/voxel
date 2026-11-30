@@ -70,4 +70,43 @@ void main() {
       expect(table.packedKeys.toList(), expectedOrder);
     }
   });
+
+  test('CellCoord, ChunkCoord, RegionCoord, and IVec3CoordBridge round-trip positive and negative coords', () {
+    const posCell = CellCoord.xyz(33, 17, 5);
+    expect(posCell.x, 33);
+    expect(posCell.y, 17);
+    expect(posCell.z, 5);
+    expect(posCell.toChunk, const ChunkCoord.xyz(2, 1, 0));
+    expect(posCell.toRegion, const RegionCoord.xyz(1, 0, 0));
+    expect(posCell.localIndex, (1) | (5 << 4) | (1 << 8));
+    expect(posCell.toIVec3, const IVec3(33, 17, 5));
+
+    const negCell = CellCoord.xyz(-1, -17, -33);
+    expect(negCell.toChunk, const ChunkCoord.xyz(-1, -2, -3));
+    expect(negCell.toRegion, const RegionCoord.xyz(-1, -1, -2));
+    expect(negCell.localIndex, 15 | (15 << 4) | (15 << 8));
+    expect(negCell.toIVec3, const IVec3(-1, -17, -33));
+
+    const chunk = ChunkCoord.xyz(3, 4, 5);
+    expect(chunk.packed, PackedChunkKey.fromCoords(3, 4, 5));
+    expect(chunk.toRegion, const RegionCoord.xyz(1, 2, 2));
+    expect(chunk.originCell, const CellCoord.xyz(48, 64, 80));
+
+    const negChunk = ChunkCoord.xyz(-1, -2, -3);
+    expect(negChunk.toRegion, const RegionCoord.xyz(-1, -1, -2));
+    expect(negChunk.originCell, const CellCoord.xyz(-16, -32, -48));
+
+    const region = RegionCoord.xyz(2, 1, 3);
+    expect(region.packed, PackedChunkKey.fromCoords(2, 1, 3));
+    expect(region.originChunk, const ChunkCoord.xyz(4, 2, 6));
+    expect(region.originCell, const CellCoord.xyz(64, 32, 96));
+
+    const negRegion = RegionCoord.xyz(-1, -2, 3);
+    expect(negRegion.originChunk, const ChunkCoord.xyz(-2, -4, 6));
+    expect(negRegion.originCell, const CellCoord.xyz(-32, -64, 96));
+
+    const iv = IVec3(-5, 10, -20);
+    expect(iv.toCell, (x: -5, y: 10, z: -20));
+    expect(iv.toCellCoord, const CellCoord.xyz(-5, 10, -20));
+  });
 }

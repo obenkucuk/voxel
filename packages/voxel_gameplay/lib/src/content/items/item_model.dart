@@ -16,7 +16,7 @@ typedef _Look = (StockItemShape, BlockShape?, _Rgb, _Rgb?);
 
 /// An item's look, built: the [voxels] its [ItemShape] paints in its colours,
 /// the point it is held by ([origin]), how ([grip]) and the metres of a voxel
-/// ([scale]). Built once a look ([of]): two items that look alike are one
+/// ([scale]). Built once a look ([ItemModel.of]): two items that look alike are one
 /// model, so whatever is made from it (a mesh, an icon) is made once for both.
 class ItemModel implements VoxelBoxMeshSource {
   ItemModel._(this.voxels, this.origin, this.grip, [this.scale = ItemShape.voxelSize]);

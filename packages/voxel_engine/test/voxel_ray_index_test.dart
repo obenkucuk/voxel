@@ -1,8 +1,8 @@
 import 'dart:math' as math;
 
-import 'package:voxel_engine/src/core/voxel_model.dart';
-import 'package:voxel_engine/src/spatial/voxel_ray_index.dart';
 import 'package:test/test.dart';
+import 'package:voxel_engine/core.dart';
+import 'package:voxel_engine/spatial.dart';
 
 void main() {
   for (final direct in [false, true]) {

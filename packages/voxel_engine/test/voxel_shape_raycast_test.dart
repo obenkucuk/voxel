@@ -1,14 +1,9 @@
 import 'dart:math' as math;
 
-import 'package:vector_math/vector_math.dart' as vm;
-import 'package:voxel_engine/src/shape/rounded_box_surface.dart';
-import 'package:voxel_engine/src/shape/rounded_box_template.dart';
-import 'package:voxel_engine/src/shape/voxel_block_shape.dart';
-import 'package:voxel_engine/src/core/voxel_model.dart';
-import 'package:voxel_engine/src/spatial/voxel_ray_index.dart';
-import 'package:voxel_engine/src/spatial/voxel_raycast.dart';
-import 'package:voxel_engine/src/spatial/voxel_shape_raycast.dart';
 import 'package:test/test.dart';
+import 'package:vector_math/vector_math.dart' as vm;
+import 'package:voxel_engine/core.dart';
+import 'package:voxel_engine/spatial.dart';
 
 void main() {
   const rounded = VoxelBlockShape(cubeCornerRadius: 2.5);

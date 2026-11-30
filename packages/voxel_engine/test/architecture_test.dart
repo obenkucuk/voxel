@@ -125,4 +125,22 @@ void main() {
       }
     }
   });
+
+  test('tests use public barrels except white-box unit tests', () {
+    const allowedWhiteBoxTests = <String>{'terrain_mesher_components_test.dart', 'voxel_worker_pool_test.dart'};
+    final testDir = Directory('test');
+    for (final file in testDir.listSync(recursive: true).whereType<File>().where((f) => f.path.endsWith('.dart'))) {
+      final name = file.uri.pathSegments.last;
+      if (allowedWhiteBoxTests.contains(name)) continue;
+      final content = file.readAsStringSync();
+      for (final match in importRe.allMatches(content)) {
+        final uri = match.group(1)!;
+        expect(
+          uri.startsWith('package:voxel_engine/src/'),
+          isFalse,
+          reason: '${file.path} imports internal src URI $uri instead of public barrels',
+        );
+      }
+    }
+  });
 }

@@ -79,13 +79,13 @@ List<CollisionBox> _buildFenceBoxes(int joins, double top) {
 }
 
 /// Depth of ladder geometry against its host wall.
-const double ladderDepth = 0.12;
+const double ladderDepth = VoxelShapeSpecs.ladderDepth;
 
 /// Minimum horizontal rail coordinate of a ladder in `0..1` cell space.
-const double ladderRail0 = 0.1875;
+const double ladderRail0 = VoxelShapeSpecs.ladderRailMin;
 
 /// Maximum horizontal rail coordinate of a ladder in `0..1` cell space.
-const double ladderRail1 = 0.8125;
+const double ladderRail1 = VoxelShapeSpecs.ladderRailMax;
 
 /// Collision box for a ladder at `([x], [y], [z])` in `0..1` cell space,
 /// resting on the first opaque horizontal neighbour (`-x`, `+x`, `+z`, else `-z`).

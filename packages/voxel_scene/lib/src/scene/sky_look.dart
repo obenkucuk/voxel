@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show immutable;
 import 'package:vector_math/vector_math.dart';
 
 import 'still_sky.dart';
@@ -8,8 +9,9 @@ import 'still_sky.dart';
 /// sun (or the moon), the ambient and how far the fog reaches. Pure numbers,
 /// so it is computed and checked with no GPU; `DayNightSky.update` puts it on
 /// the scene.
+@immutable
 class SkyLook {
-  SkyLook._({
+  const SkyLook._({
     required this.zenith,
     required this.horizon,
     required this.ground,

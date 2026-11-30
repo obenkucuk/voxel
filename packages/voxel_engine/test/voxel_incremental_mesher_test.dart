@@ -1,12 +1,9 @@
 import 'dart:math';
 import 'dart:typed_data';
 
-import 'package:voxel_engine/src/core/voxel_chunk.dart';
-import 'package:voxel_engine/src/core/voxel_chunk_snapshot.dart';
-import 'package:voxel_engine/src/meshing/voxel_mesh_types.dart';
-import 'package:voxel_engine/src/meshing/voxel_mesher.dart';
-import 'package:voxel_engine/src/core/voxel_model.dart';
 import 'package:test/test.dart';
+import 'package:voxel_engine/core.dart';
+import 'package:voxel_engine/meshing.dart';
 
 const red = 0xffaa3322, blue = 0xff2233aa;
 

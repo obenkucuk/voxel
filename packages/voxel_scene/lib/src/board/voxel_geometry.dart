@@ -62,6 +62,14 @@ class VoxelGeometry {
     if (library == null) {
       throw StateError('Voxel shader library could not be loaded.');
     }
+    for (final name in const ['VoxelFaces', 'VoxelFacesDepth', 'VoxelRounded', 'VoxelRoundedDepth']) {
+      if (library[name] == null) {
+        throw StateError(
+          'voxel.shaderbundle does not contain compatible $name shader; '
+          'recompile with `fvm dart tool/build_shaders.dart`.',
+        );
+      }
+    }
     return VoxelGeometry._(library);
   }
 
@@ -143,9 +151,11 @@ class VoxelGeometry {
   /// [radius].
   Geometry create(VoxelMeshPart part, {double radius = 0}) {
     final rounded = _isBox(part.kind);
+    final layout = rounded ? roundedVertexLayout : _faces;
+    final depthShader = _library[rounded ? 'VoxelRoundedDepth' : 'VoxelFacesDepth']!;
     final uploaded = _recordStore.uploadPart(part);
-    final batch = _VoxelBatch(part.count, part.kind, radius, uploaded.lease)
-      ..setVertexLayout(rounded ? roundedVertexLayout : _faces, bindsModelTransform: false)
+    final batch = _VoxelBatch(part.count, part.kind, radius, uploaded.lease, layout, depthShader)
+      ..setVertexLayout(layout, bindsModelTransform: false)
       ..setVertexShader(_library[rounded ? 'VoxelRounded' : 'VoxelFaces']!)
       // ignore: invalid_use_of_internal_member
       ..setVertexStreams(uploaded.vertexStreams, uploaded.vertexCount)
@@ -161,7 +171,14 @@ typedef _ShaderSlots = ({scene_gpu.UniformSlot frameInfo, scene_gpu.UniformSlot 
 /// and receives its model matrix as a uniform. This avoids a Matrix4 object
 /// and 80-byte transform/color record for every individual block.
 final class _VoxelBatch extends Geometry {
-  factory _VoxelBatch(int count, VoxelMeshKind kind, double radius, PooledBufferLease<scene_gpu.DeviceBuffer>? lease) {
+  factory _VoxelBatch(
+    int count,
+    VoxelMeshKind kind,
+    double radius,
+    PooledBufferLease<scene_gpu.DeviceBuffer>? lease,
+    VertexLayoutDescriptor layout,
+    scene_gpu.Shader depthShader,
+  ) {
     final transform = Float32List(20);
     final frame = Float32List(20);
     return _VoxelBatch._(
@@ -169,6 +186,8 @@ final class _VoxelBatch extends Geometry {
       kind,
       radius,
       lease,
+      layout,
+      depthShader,
       transform,
       ByteData.sublistView(transform),
       frame,
@@ -181,6 +200,8 @@ final class _VoxelBatch extends Geometry {
     this.kind,
     this.radius,
     this._lease,
+    this._layout,
+    this._depthShader,
     this._transform,
     this._transformBytes,
     this._frame,
@@ -194,8 +215,17 @@ final class _VoxelBatch extends Geometry {
 
   final VoxelMeshKind kind;
   PooledBufferLease<scene_gpu.DeviceBuffer>? _lease;
+  final VertexLayoutDescriptor _layout;
+  final scene_gpu.Shader _depthShader;
   bool _inShadowProxyPass = false;
   double radius;
+
+  @override
+  VertexLayoutDescriptor? get defaultVertexLayout => _layout;
+
+  @override
+  ({scene_gpu.Shader shader, VertexLayoutDescriptor layout})? get depthOnlyVertex =>
+      (shader: _depthShader, layout: _layout);
 
   MeshDrawSelection drawSelector(MeshDrawContext context) => VoxelGeometry.selectRoundedDraw(
     context.pass,
@@ -231,6 +261,7 @@ final class _VoxelBatch extends Geometry {
     _frame[16] = cameraPosition.x;
     _frame[17] = cameraPosition.y;
     _frame[18] = cameraPosition.z;
+    _frame[19] = depthBias;
     _transform.setAll(0, modelTransform.storage);
     final activeRadius = _inShadowProxyPass ? 0.0 : radius;
     _inShadowProxyPass = false;

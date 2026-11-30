@@ -5,8 +5,8 @@ import 'package:voxel_engine/worldgen.dart';
 
 import 'dungeon.dart';
 
-/// One room of a [DungeonPlan]: its walls stand [half] blocks from its
-/// [centre] along x and z, its ceiling [half] over its floor.
+/// One room of a [DungeonPlan]: its walls stand `half` blocks from its
+/// `centre` along x and z, its ceiling `half` over its floor.
 typedef DungeonRoom = ({IVec3 centre, int half});
 
 /// Where the parts of a [Dungeon] lie, in world cells: its [floor] rolled
@@ -34,7 +34,7 @@ class DungeonPlan {
   final int floor;
 
   /// The three rooms, west to east: two guard rooms, then the larger last
-  /// one. A room's [DungeonRoom.centre] is the cell over its floor in its
+  /// one. A room's `centre` is the cell over its floor in its
   /// middle.
   final List<DungeonRoom> rooms;
 

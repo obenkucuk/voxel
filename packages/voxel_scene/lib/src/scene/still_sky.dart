@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show immutable;
+
 /// A sky that does not turn (an underworld's): no sun and no moon, the same
 /// colours at every hour, an ambient of its own and the share of the baked
 /// sky light that shows. Colours are `0xRRGGBB`, each channel read as linear
@@ -6,6 +8,7 @@
 /// ```dart
 /// const underworld = StillSky(zenith: 0x0F0303, horizon: 0x470D08, ground: 0x1F0505, ambient: 0xFF8C6B);
 /// ```
+@immutable
 class StillSky {
   /// A sky of [zenith] overhead, [horizon] around and [ground] below it (the
   /// horizon's by default), lit by [ambient] at [ambientEnergy], with

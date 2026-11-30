@@ -3,7 +3,7 @@ import 'package:vector_math/vector_math.dart';
 import 'package:voxel_engine/core.dart';
 
 /// [VoxelBoxModel]s as flutter_scene meshes: creatures, held items, drops.
-/// The faces wind like chunk meshes, seen through a [MirroredCamera].
+/// The faces wind like chunk meshes, seen through a `MirroredCamera`.
 abstract final class VoxelModelMesh {
   static PhysicallyBasedMaterial? _material;
 

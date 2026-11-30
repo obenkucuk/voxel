@@ -1,6 +1,7 @@
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show immutable, kIsWeb;
 
 /// Immutable budget, cache, and frame-slicing configuration for `VoxelRenderer`.
+@immutable
 final class VoxelRendererConfig {
   /// Creates a renderer configuration with memory, queue, and cache budgets.
   const VoxelRendererConfig({

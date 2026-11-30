@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 
-import '../core/chunk_size.dart';
+import '../core/voxel_coords.dart';
 
 /// Every dimension's edit delta: `dimension -> chunk -> (cell index -> id)`.
 typedef EditsByDimension = Map<int, Map<ChunkPos, Map<int, int>>>;

@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import '../core/voxel_chunk.dart';
-import '../core/voxel_model.dart';
+import '../core/voxel_coords.dart';
 import '../meshing/voxel_mesh_types.dart';
 import 'voxel_task.dart';
 import 'voxel_worker_pool.dart';

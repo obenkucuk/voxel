@@ -1,11 +1,11 @@
 /// Spatial queries, raycasting, frustum culling, and swept-AABB collision.
 ///
 /// Raycasting entry points by responsibility:
-/// - **Grid DDA (`VoxelGridReader`):** `raycastVoxels` ([voxel_raycast.dart])
-/// - **Batch orthographic visibility:** `ParallelOrderedRaycaster` ([parallel_ordered_raycaster.dart])
-/// - **Rounded/beveled voxel shapes:** `raycastVoxelShape` ([voxel_shape_raycast.dart]) + `VoxelRayIndex` ([voxel_ray_index.dart])
-/// - **Analytical blocker BVH:** `VoxelShapeBvh` ([voxel_shape_bvh.dart])
-/// - **Terrain block-table DDA (`VoxelQuery`):** `raycastBlocks` ([block_raycast.dart]) + `reach` ([reach.dart])
+/// - **Grid DDA (`VoxelGridReader`):** `raycastVoxels` (`src/spatial/voxel_raycast.dart`)
+/// - **Batch orthographic visibility:** `ParallelOrderedRaycaster` (`src/spatial/parallel_ordered_raycaster.dart`)
+/// - **Rounded/beveled voxel shapes:** `raycastVoxelShape` (`src/spatial/voxel_shape_raycast.dart`) + `VoxelRayIndex` (`src/spatial/voxel_ray_index.dart`)
+/// - **Analytical blocker BVH:** `VoxelShapeBvh` (`src/spatial/voxel_shape_bvh.dart`)
+/// - **Terrain block-table DDA (`VoxelQuery`):** `raycastBlocks` (`src/spatial/block_raycast.dart`) + `Reach` (`src/spatial/reach.dart`)
 library;
 
 // Grid & batch raycasting

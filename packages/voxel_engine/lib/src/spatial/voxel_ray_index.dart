@@ -1,8 +1,8 @@
-import 'dart:collection';
 import 'dart:typed_data';
 
 import '../core/bounded_chunk_table.dart';
 import '../core/voxel_chunk.dart';
+import '../core/voxel_coords.dart';
 import '../core/voxel_model.dart';
 
 /// Geometry-only occupancy hierarchy for skipping empty rounded facade spans.
@@ -13,8 +13,6 @@ final class VoxelRayIndex {
   /// Backing voxel model whose chunk occupancy hierarchies are cached.
   final VoxelModel model;
   final BoundedChunkTable<_ChunkMask> _chunks = BoundedChunkTable(width: 0, height: 0, depth: 0);
-  // One lazily allocated page per visited 16x16 group of projection tiles.
-  final HashMap<int, Int32List> _depthPages = HashMap();
   int _revision = -1;
   int _width = -1, _height = -1, _depth = -1;
   int _buildCount = 0;
@@ -23,16 +21,14 @@ final class VoxelRayIndex {
   /// Number of chunks with cached hierarchical occupancy masks.
   int get cachedChunkCount => _chunks.length;
 
-  /// Total byte size of cached occupancy masks and projection depth pages.
-  int get payloadBytes =>
-      _depthPages.length * 256 * 4 + _chunks.values.fold<int>(0, (sum, chunk) => sum + chunk.bits.lengthInBytes);
+  /// Total byte size of cached occupancy masks.
+  int get payloadBytes => _chunks.values.fold<int>(0, (sum, chunk) => sum + chunk.bits.lengthInBytes);
 
   /// Cumulative number of chunk occupancy masks built by this index.
   int get buildCount => _buildCount;
 
   void _syncRevision() {
     if (_revision != model.revision) {
-      _depthPages.clear();
       if (_width != model.width || _height != model.height || _depth != model.depth) {
         _width = model.width;
         _height = model.height;
@@ -137,31 +133,10 @@ final class _ChunkMask {
   final VoxelChunkReader source;
   final int revision;
   final Uint32List bits;
-
-  int firstDepth(int axis, int u0, int u1, int v0, int v1, bool forward) {
-    int row(int y, int z) => (bits[19 + y * 8 + (z >> 1)] >>> ((z & 1) * 16)) & 0xffff;
-    if (axis == 0) {
-      var occupied = 0;
-      for (var y = u0; y < u1; y++) {
-        for (var z = v0; z < v1; z++) {
-          occupied |= row(y, z);
-        }
-      }
-      return occupied == 0 ? -1 : (forward ? (occupied & -occupied) : occupied).bitLength - 1;
-    }
-    final columns = ((1 << u1) - 1) ^ ((1 << u0) - 1);
-    for (var i = 0; i < 16; i++) {
-      final h = forward ? i : 15 - i;
-      for (var v = v0; v < v1; v++) {
-        if ((axis == 1 ? row(h, v) : row(v, h)) & columns != 0) return h;
-      }
-    }
-    return -1;
-  }
 }
 
 /// Per-ray cursor caching the active chunk mask for hierarchical empty-span
-/// skipping and front-depth tile queries.
+/// skipping.
 final class VoxelRayCursor {
   VoxelRayCursor._(this._index);
   final VoxelRayIndex _index;
@@ -187,76 +162,6 @@ final class VoxelRayCursor {
       _mask = _index._mask(cx, cy, cz);
     }
     return _mask;
-  }
-
-  /// Side length in voxels of each cached front-depth projection tile.
-  static const projectionSide = 6;
-
-  /// Conservative frontmost source layer for this tile, or -1 for empty.
-  /// The one-cell halo includes supports of caps crossing the tile boundary.
-  int frontDepth(int axis, int u, int v, bool forward) {
-    // The ray has already been clipped to the model. At its outer edge
-    // rounding can put a tile just outside; use its clipped one-cell halo.
-    final model = _index.model;
-    final nu = axis == 0 ? model.height : model.width, nv = axis == 2 ? model.height : model.depth;
-    // A fully out-of-model tile has no supporting voxel in its halo.
-    if (u < -1 || v < -1 || u * projectionSide > nu || v * projectionSide > nv) {
-      return -1;
-    }
-    final pageU = (u + 1) >> 4, pageV = (v + 1) >> 4;
-    final pagesPerRow = ((nu ~/ projectionSide + 1) >> 4) + 1;
-    final key = ((pageV * pagesPerRow + pageU) * 3 + axis) * 2 + (forward ? 1 : 0);
-    final cache = _index._depthPages[key] ??= Int32List(256);
-    final slot = ((u + 1) & 15) | (((v + 1) & 15) << 4);
-    // Zero is uncomputed, one is empty, remaining values encode layer + 2.
-    final cached = cache[slot];
-    if (cached != 0) return cached - 2;
-    final depth = axis == 0
-        ? model.width
-        : axis == 1
-        ? model.height
-        : model.depth;
-    final uMin = (u * projectionSide - 1).clamp(0, nu), uEnd = ((u + 1) * projectionSide + 1).clamp(0, nu);
-    final vMin = (v * projectionSide - 1).clamp(0, nv), vEnd = ((v + 1) * projectionSide + 1).clamp(0, nv);
-    final chunks = (depth + 15) >> 4;
-    // Bound first-use work for very deep sparse models. The first unexamined
-    // layer is still a safe bound; exact picking continues at that layer.
-    final inspected = chunks < 8 ? chunks : 8;
-    for (var i = 0; i < inspected; i++) {
-      final h = forward ? i : chunks - 1 - i;
-      var best = forward ? 16 : -1;
-      for (var cv = vMin >> 4; cv * 16 < vEnd; cv++) {
-        for (var cu = uMin >> 4; cu * 16 < uEnd; cu++) {
-          final mask = switch (axis) {
-            0 => _index._mask(h, cu, cv),
-            1 => _index._mask(cu, h, cv),
-            _ => _index._mask(cu, cv, h),
-          };
-          if (mask == null) continue;
-          final d = mask.firstDepth(
-            axis,
-            (uMin - cu * 16).clamp(0, 16),
-            (uEnd - cu * 16).clamp(0, 16),
-            (vMin - cv * 16).clamp(0, 16),
-            (vEnd - cv * 16).clamp(0, 16),
-            forward,
-          );
-          if (d >= 0 && (forward ? d < best : d > best)) best = d;
-        }
-      }
-      if (best >= 0 && best < 16) {
-        final layer = h * 16 + best;
-        cache[slot] = layer + 2;
-        return layer;
-      }
-    }
-    final layer = inspected == chunks
-        ? -1
-        : forward
-        ? inspected * 16
-        : (chunks - inspected) * 16 - 1;
-    cache[slot] = layer + 2;
-    return layer;
   }
 
   /// Aligned empty cube size (16, 8, 4, 2, 1), or zero for an occupied cell.

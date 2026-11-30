@@ -1,9 +1,10 @@
 import 'dart:math' as math;
 
 import '../core/voxel_chunk.dart';
+import '../core/voxel_coords.dart';
 import '../core/voxel_model.dart';
 
-/// Hit result pairing the intersected voxel [cell] with its entered face [normal].
+/// Hit result pairing the intersected voxel `cell` with its entered face `normal`.
 typedef VoxelHit = ({VoxelCell cell, VoxelCell normal});
 
 /// Whether a ray visits cells touched only at an edge or corner.

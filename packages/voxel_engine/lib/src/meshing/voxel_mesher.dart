@@ -6,6 +6,7 @@ import 'package:collection/collection.dart';
 import '../core/lru_cache.dart';
 import '../core/voxel_bit_ops.dart';
 import '../core/voxel_chunk.dart';
+import '../core/voxel_coords.dart';
 import '../core/voxel_model.dart';
 import 'voxel_mesh_types.dart';
 

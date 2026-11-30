@@ -1,16 +1,12 @@
 import 'dart:isolate';
 import 'dart:typed_data';
 
-import 'package:voxel_engine/src/core/voxel_chunk.dart';
-import 'package:voxel_engine/src/core/voxel_mask_grid.dart';
-import 'package:voxel_engine/src/meshing/voxel_mesh_types.dart';
-import 'package:voxel_engine/src/meshing/voxel_mesher.dart';
-import 'package:voxel_engine/src/core/voxel_model.dart';
-import 'package:voxel_engine/src/worker/voxel_task.dart';
+import 'package:test/test.dart';
+import 'package:voxel_engine/core.dart';
+import 'package:voxel_engine/meshing.dart';
 import 'package:voxel_engine/src/worker/voxel_worker_buffers_native.dart' as native;
 import 'package:voxel_engine/src/worker/voxel_worker_buffers_web.dart' as web;
-import 'package:voxel_engine/src/worker/voxel_worker_pool.dart';
-import 'package:test/test.dart';
+import 'package:voxel_engine/worker.dart';
 
 VoxelMeshJob job(VoxelModel model) => VoxelMeshJob(
   region: (x: 0, y: 0, z: 0),

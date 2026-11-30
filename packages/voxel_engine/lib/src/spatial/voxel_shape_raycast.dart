@@ -1,3 +1,4 @@
+import '../core/voxel_coords.dart';
 import '../core/voxel_model.dart';
 import '../shape/rounded_box_surface.dart';
 import '../shape/voxel_block_shape.dart';

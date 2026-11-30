@@ -132,6 +132,20 @@ final class TerrainShapeEmitter {
 
   static const int _sizeY = ChunkSize.sizeY;
   static const int _air = 0;
+  static final int _panel16 = (VoxelShapeSpecs.panelThickness * 16).round();
+  static final int _slab16 = (VoxelShapeSpecs.slabHeight * 16).round();
+  static final int _wire16 = (VoxelShapeSpecs.wireHeight * 16).round();
+  static final int _fencePostMin16 = (VoxelShapeSpecs.fencePostMin * 16).round();
+  static final int _fencePostMax16 = (VoxelShapeSpecs.fencePostMax * 16).round();
+  static final int _ladderRailMin16 = (VoxelShapeSpecs.ladderRailMin * 16).round();
+  static final int _ladderRailMax16 = (VoxelShapeSpecs.ladderRailMax * 16).round();
+  static final int _torchMin16 = (VoxelShapeSpecs.torchMin * 16).round();
+  static final int _torchMax16 = (VoxelShapeSpecs.torchMax * 16).round();
+  static final int _torchHeight16 = (VoxelShapeSpecs.torchHeight * 16).round();
+  static final int _wallTorchMinY16 = (VoxelShapeSpecs.wallTorchMinY * 16).round();
+  static final int _wallTorchMaxY16 = (VoxelShapeSpecs.wallTorchMaxY * 16).round();
+  static final int _wallTorchDepth16 = (VoxelShapeSpecs.wallTorchDepth * 16).round();
+  static final int _crossHalfWidthCentis = (VoxelShapeSpecs.crossHalfWidth * 100).round();
 
   final Uint8List _blocks;
   final Uint8List _sky;
@@ -214,12 +228,12 @@ final class TerrainShapeEmitter {
         x,
         y,
         z,
-        6,
+        _torchMin16,
         0,
-        6,
-        10,
-        10,
-        10,
+        _torchMin16,
+        _torchMax16,
+        _torchHeight16,
+        _torchMax16,
         br,
         bg,
         bb,
@@ -249,9 +263,9 @@ final class TerrainShapeEmitter {
       if (isRail) {
         _emitRail(solid, x, y, z, id, sh, aos, br, bg, bb);
       } else if (sh == terrainShapeSlab) {
-        _emitSubBox16(solid, x, y, z, id, cullSame, aos, 0, 0, 0, 16, 8, 16, br, bg, bb);
+        _emitSubBox16(solid, x, y, z, id, cullSame, aos, 0, 0, 0, 16, _slab16, 16, br, bg, bb);
       } else if (sh == terrainShapeWire) {
-        _emitSubBox16(solid, x, y, z, id, cullSame, aos, 0, 0, 0, 16, 2, 16, br, bg, bb);
+        _emitSubBox16(solid, x, y, z, id, cullSame, aos, 0, 0, 0, 16, _wire16, 16, br, bg, bb);
       } else if (sh == terrainShapeFence) {
         _emitFence(solid, x, y, z, id, aos, br, bg, bb);
       } else {
@@ -286,7 +300,7 @@ final class TerrainShapeEmitter {
           y: y,
           z: z,
           face: fBlade,
-          halfWidthCentis: 28,
+          halfWidthCentis: _crossHalfWidthCentis,
           heightCentis: heightCentis,
           jxIndex: jxIndex,
           jzIndex: jzIndex,
@@ -303,7 +317,7 @@ final class TerrainShapeEmitter {
           y: y,
           z: z,
           face: fBlade,
-          halfWidthCentis: 28,
+          halfWidthCentis: _crossHalfWidthCentis,
           heightCentis: heightCentis,
           jxIndex: jxIndex,
           jzIndex: jzIndex,
@@ -370,38 +384,38 @@ final class TerrainShapeEmitter {
       int lx, ly, lz, hx, hy, hz;
       if (_opaqueAt(x - 1, y, z)) {
         lx = 0;
-        ly = 5;
-        lz = 6;
-        hx = 3;
-        hy = 14;
-        hz = 10;
+        ly = _wallTorchMinY16;
+        lz = _torchMin16;
+        hx = _wallTorchDepth16;
+        hy = _wallTorchMaxY16;
+        hz = _torchMax16;
       } else if (_opaqueAt(x + 1, y, z)) {
-        lx = 13;
-        ly = 5;
-        lz = 6;
+        lx = 16 - _wallTorchDepth16;
+        ly = _wallTorchMinY16;
+        lz = _torchMin16;
         hx = 16;
-        hy = 14;
-        hz = 10;
+        hy = _wallTorchMaxY16;
+        hz = _torchMax16;
       } else if (_opaqueAt(x, y, z - 1)) {
-        lx = 6;
-        ly = 5;
+        lx = _torchMin16;
+        ly = _wallTorchMinY16;
         lz = 0;
-        hx = 10;
-        hy = 14;
-        hz = 3;
+        hx = _torchMax16;
+        hy = _wallTorchMaxY16;
+        hz = _wallTorchDepth16;
       } else {
-        lx = 6;
-        ly = 5;
-        lz = 13;
-        hx = 10;
-        hy = 14;
+        lx = _torchMin16;
+        ly = _wallTorchMinY16;
+        lz = 16 - _wallTorchDepth16;
+        hx = _torchMax16;
+        hy = _wallTorchMaxY16;
         hz = 16;
       }
       _emitFlatSubBox(solid, x, y, z, lx, ly, lz, hx, hy, hz, br, bg, bb, 0.45, 0.32, 0.18, 0, 15, 0, 15);
       return;
     }
 
-    const t = 3;
+    final t = _panel16;
     const kr = 0.85;
     const kg = 0.75;
     const kb = 0.35;
@@ -427,34 +441,34 @@ final class TerrainShapeEmitter {
     double bg,
     double bb,
   ) {
-    _emitSubBox16(solid, x, y, z, id, cullSame, aos, 0, 0, 0, 16, 8, 16, br, bg, bb);
+    _emitSubBox16(solid, x, y, z, id, cullSame, aos, 0, 0, 0, 16, _slab16, 16, br, bg, bb);
     int slx, sly, slz, shx, shy, shz;
     if (sh == terrainShapeStairsN) {
       slx = 0;
-      sly = 8;
+      sly = _slab16;
       slz = 0;
       shx = 16;
       shy = 16;
-      shz = 8;
+      shz = _slab16;
     } else if (sh == terrainShapeStairsS) {
       slx = 0;
-      sly = 8;
-      slz = 8;
+      sly = _slab16;
+      slz = _slab16;
       shx = 16;
       shy = 16;
       shz = 16;
     } else if (sh == terrainShapeStairsE) {
-      slx = 8;
-      sly = 8;
+      slx = _slab16;
+      sly = _slab16;
       slz = 0;
       shx = 16;
       shy = 16;
       shz = 16;
     } else {
       slx = 0;
-      sly = 8;
+      sly = _slab16;
       slz = 0;
-      shx = 8;
+      shx = _slab16;
       shy = 16;
       shz = 16;
     }
@@ -681,14 +695,14 @@ final class TerrainShapeEmitter {
       _emitFlatSubBox(solid, x, y, z, ax0, y0, az0, ax1, y1, az1, r, g, b, r, g, b, ls, lb, ls, lb);
     }
 
-    bar(3, 0, 0, 5, 2, 16, br, bg, bb);
-    bar(11, 0, 0, 13, 2, 16, br, bg, bb);
+    bar(_ladderRailMin16, 0, 0, _ladderRailMin16 + 2, 2, 16, br, bg, bb);
+    bar(_ladderRailMax16 - 2, 0, 0, _ladderRailMax16, 2, 16, br, bg, bb);
     final rr = br * 0.78;
     final rg = bg * 0.78;
     final rb = bb * 0.78;
     for (var i = 0; i < 4; i++) {
       final ry = 2 + i * 4;
-      bar(3, 1, ry, 13, 3, ry + 2, rr, rg, rb);
+      bar(_ladderRailMin16, 1, ry, _ladderRailMax16, 3, ry + 2, rr, rg, rb);
     }
   }
 
@@ -786,8 +800,8 @@ final class TerrainShapeEmitter {
     double bb,
   ) {
     const cullSame = true;
-    const p0 = 6;
-    const p1 = 10;
+    final p0 = _fencePostMin16;
+    final p1 = _fencePostMax16;
     const r0 = 7;
     const r1 = 9;
     _emitSubBox16(solid, x, y, z, id, cullSame, aos, p0, 0, p0, p1, 16, p1, br, bg, bb);

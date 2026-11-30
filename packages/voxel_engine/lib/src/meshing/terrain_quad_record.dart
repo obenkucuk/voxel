@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import '../core/chunk_size.dart';
+import '../core/voxel_render_shape.dart';
 
 /// Vertex-colored, indexed triangle surface in chunk/region-local coordinates.
 ///
@@ -500,7 +501,7 @@ abstract final class TerrainQuadRecord {
       if (!isSubQuad) {
         final du = ((w0 >> 20) & 31) + 1;
         final dv = ((w0 >> 25) & 63) + 1;
-        final top = flag19 ? 0.875 : 1.0;
+        final top = flag19 ? VoxelShapeSpecs.liquidTopHeight : 1.0;
         final size = [1.0, 1.0, 1.0];
         size[u] = du.toDouble();
         size[v] = dv.toDouble();

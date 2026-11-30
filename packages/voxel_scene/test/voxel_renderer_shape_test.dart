@@ -271,7 +271,7 @@ void main() {
 
     tick();
     expect(worker.jobs.single.step, 1);
-    await respond(VoxelRenderer.meshBudgetBytes + 1);
+    await respond(VoxelRendererConfig.defaults.meshBudgetBytes + 1);
     expect(worker.jobs.last.step, 2);
     await respond(1024);
     final coarseNode = renderer.root.children.single;
@@ -283,7 +283,7 @@ void main() {
     expect(worker.jobs.last.step, 1);
     expect(renderer.root.children.single, same(coarseNode));
     // A rejected improvement keeps the required mesh and cannot oscillate.
-    await respond(VoxelRenderer.meshBudgetBytes + 1);
+    await respond(VoxelRendererConfig.defaults.meshBudgetBytes + 1);
     expect(renderer.root.children.single, same(coarseNode));
     expect(worker.jobs.last.step, 2);
     await respond(1024);
@@ -309,11 +309,11 @@ void main() {
   testWidgets('LOD recovery requires substantial memory headroom', (tester) async {
     useRecoveryCamera();
     tick();
-    worker.pending.last.complete([SizedPart(VoxelRenderer.meshBudgetBytes + 1)]);
+    worker.pending.last.complete([SizedPart(VoxelRendererConfig.defaults.meshBudgetBytes + 1)]);
     await tester.pump();
     tick();
     expect(worker.jobs.last.step, 2);
-    worker.pending.last.complete([SizedPart(VoxelRenderer.meshBudgetBytes ~/ 4)]);
+    worker.pending.last.complete([SizedPart(VoxelRendererConfig.defaults.meshBudgetBytes ~/ 4)]);
     await tester.pump();
     tick();
     tick();

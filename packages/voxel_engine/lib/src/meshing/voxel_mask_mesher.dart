@@ -1,8 +1,8 @@
 import 'dart:typed_data';
 
 import '../core/voxel_bit_ops.dart';
+import '../core/voxel_coords.dart';
 import '../core/voxel_mask_grid.dart';
-import '../core/voxel_model.dart';
 import 'voxel_mesh_types.dart';
 
 final class _MaskScratch {

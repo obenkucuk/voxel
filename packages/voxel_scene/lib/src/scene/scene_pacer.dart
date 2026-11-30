@@ -11,7 +11,7 @@ import 'dart:ui' as ui;
 /// would write the one on screen. So the scene shows one frame late, and is
 /// rendered on the vsyncs that find the last one finished.
 ///
-/// Pure: the submission ids are handed in, so [GpuPacedScene] reads them from
+/// Pure: the submission ids are handed in, so `GpuPacedScene` reads them from
 /// flutter_scene's tracker and a test makes them up.
 final class ScenePacer {
   ({int submission, ui.Picture picture})? _inFlight;

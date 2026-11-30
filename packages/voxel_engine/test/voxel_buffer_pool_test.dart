@@ -1,5 +1,5 @@
-import 'package:voxel_engine/src/core/voxel_buffer_pool.dart';
 import 'package:test/test.dart';
+import 'package:voxel_engine/core.dart';
 
 final class _FakeDeviceBuffer {
   _FakeDeviceBuffer(this.id, this.sizeInBytes);

@@ -4,6 +4,7 @@ import 'dart:collection';
 import 'package:collection/collection.dart';
 import 'package:listen/listen.dart';
 
+import 'voxel_coords.dart';
 import 'voxel_model.dart';
 
 /// Publishes one bounded edit transaction, without cloning the world.

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show immutable;
 import 'package:flutter_scene/scene.dart';
 import 'package:vector_math/vector_math.dart';
 
@@ -9,6 +10,7 @@ import 'package:vector_math/vector_math.dart';
 /// ```dart
 /// const water = Haze(0x081F47, 0.05, followsSky: true);
 /// ```
+@immutable
 class Haze {
   /// A haze of [color] thickening at [density] per metre; with [followsSky]
   /// it darkens with the sky light, as water does at night.

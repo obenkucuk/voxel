@@ -4,7 +4,7 @@ import 'spec_generator.dart';
 
 /// What a `Structure` draws with: a site in the world and the chunk being
 /// generated. Coordinates are relative to the site ([x], [y], [z]) — the
-/// surface, or [depth] under it — and every write outside the chunk is
+/// surface, or `depth` under it — and every write outside the chunk is
 /// dropped, so the builder draws the whole structure every time and each
 /// chunk keeps its own part.
 class StructureSite {

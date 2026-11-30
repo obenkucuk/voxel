@@ -6,7 +6,7 @@ import '../simulation/liquid_flow.dart';
 /// [SignalNetwork.isPowered] at [cell] and write the world.
 typedef SignalReaction = void Function(SignalNetwork net, IVec3 cell, int id);
 
-/// A button: pressed it becomes [pressed] for [seconds], then goes back.
+/// A button: pressed it becomes `pressed` for `seconds`, then goes back.
 typedef ButtonRule = ({int pressed, double seconds});
 
 /// What each block is to a [SignalNetwork], by id. Every state is a block id

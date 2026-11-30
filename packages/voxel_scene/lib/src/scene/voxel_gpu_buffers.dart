@@ -33,7 +33,7 @@ final class VoxelGpuBufferPool {
 QuarantinedBufferPool<scene_gpu.DeviceBuffer> rawVoxelGpuBufferPool(VoxelGpuBufferPool pool) => pool._raw;
 
 /// Creates a quarantined host-visible GPU buffer pool shared across board
-/// ([VoxelGpuRecordStore]) and terrain ([VoxelChunkView]) instanced renderers.
+/// ([VoxelGpuRecordStore]) and terrain (`VoxelChunkView`) instanced renderers.
 VoxelGpuBufferPool createVoxelGpuBufferPool({
   int quarantineFrames = 4,
   int minBucketBytes = 4096,
@@ -50,7 +50,7 @@ VoxelGpuBufferPool createVoxelGpuBufferPool({
 );
 
 /// Process-lifetime static template vertex and index views shared by every
-/// [VoxelGeometry] and [InstancedTerrainGeometry] batch.
+/// `VoxelGeometry` and `InstancedTerrainGeometry` batch.
 final class SharedVoxelTemplates {
   SharedVoxelTemplates._({
     required this.roundedVertices,

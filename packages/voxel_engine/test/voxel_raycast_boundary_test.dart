@@ -1,10 +1,9 @@
 import 'dart:math' as math;
 
-import 'package:voxel_engine/src/core/voxel_chunk.dart';
-import 'package:voxel_engine/src/core/voxel_model.dart';
-import 'package:voxel_engine/src/spatial/voxel_raycast.dart';
 import 'package:test/test.dart';
 import 'package:vector_math/vector_math.dart' as vm;
+import 'package:voxel_engine/core.dart';
+import 'package:voxel_engine/spatial.dart';
 
 import 'fixtures/ordered_cell_hit_oracle.dart';
 

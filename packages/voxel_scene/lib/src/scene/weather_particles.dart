@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_scene/scene.dart';
 import 'package:vector_math/vector_math.dart';
 
@@ -11,12 +12,18 @@ import 'package:vector_math/vector_math.dart';
 /// weather does.
 class WeatherParticles {
   /// At most [drops] rain drops and [flakes] snowflakes in the air at once.
-  WeatherParticles({int drops = 900, int flakes = 500}) : rain = rainSystem(drops), snow = snowSystem(flakes) {
+  WeatherParticles({int drops = 900, int flakes = 500, @visibleForTesting bool attachEmitters = true})
+    : rain = rainSystem(drops),
+      snow = snowSystem(flakes) {
     _rainRate = rain.spawner.rate;
     _snowRate = snow.spawner.rate;
     node
-      ..add(_rainNode..addComponent(_emitter(rain, BillboardFacing.velocityStretched, 0.04 / 0.55)))
-      ..add(_snowNode..addComponent(_emitter(snow, BillboardFacing.spherical, 1.0)));
+      ..add(_rainNode)
+      ..add(_snowNode);
+    if (attachEmitters) {
+      _rainNode.addComponent(_emitter(rain, BillboardFacing.velocityStretched, 0.04 / 0.55));
+      _snowNode.addComponent(_emitter(snow, BillboardFacing.spherical, 1.0));
+    }
     _rainNode.visible = false;
     _snowNode.visible = false;
   }

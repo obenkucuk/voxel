@@ -1,14 +1,14 @@
 import 'dart:typed_data';
 
+import '../core/voxel_block_table.dart';
 import '../core/voxel_model.dart';
-import '../core/voxel_world_grid.dart';
 
 /// Compact immutable stamped structure in object-local coordinates `(0..width-1,
 /// 0..height-1, 0..depth-1)`.
 ///
 /// Used both for procedural worldgen stamps (trees, houses, huts, dungeons, ruins)
 /// and game-level voxel templates (gates, keys, snake segments, blockers) that can
-/// be stamped into either a streaming [VoxelWorldGrid] or raw column byte arrays.
+/// be stamped into either a [VoxelQuery] world or raw column byte arrays.
 final class VoxelPrefab {
   /// Creates a prefab from explicit local-space [cells] and bounding dimensions.
   VoxelPrefab.fromCells({
@@ -107,10 +107,17 @@ final class VoxelPrefab {
   }
 
   /// Stamps every occupied cell relative to world anchor `([originX], [originY],
-  /// [originZ])` into [world].
+  /// [originZ])` into [world] via [setBlock].
   ///
   /// When [overwrite] is `false`, existing non-zero cells are preserved.
-  int stampIntoWorld(VoxelWorldGrid world, int originX, int originY, int originZ, {bool overwrite = true}) {
+  int stampIntoWorld(
+    VoxelQuery world,
+    void Function(int x, int y, int z, int blockId) setBlock,
+    int originX,
+    int originY,
+    int originZ, {
+    bool overwrite = true,
+  }) {
     final baseX = originX - anchorX;
     final baseY = originY - anchorY;
     final baseZ = originZ - anchorZ;
@@ -123,8 +130,13 @@ final class VoxelPrefab {
       final wx = baseX + xs[i];
       final wy = baseY + ys[i];
       final wz = baseZ + zs[i];
-      if (!overwrite && world.cellAt(wx, wy, wz) != 0) continue;
-      if (world.setCell(wx, wy, wz, values[i])) written++;
+      final existing = world.getBlockXYZ(wx, wy, wz);
+      if (!overwrite && existing != 0) continue;
+      final next = values[i];
+      if (existing != next) {
+        setBlock(wx, wy, wz, next);
+        written++;
+      }
     }
     return written;
   }

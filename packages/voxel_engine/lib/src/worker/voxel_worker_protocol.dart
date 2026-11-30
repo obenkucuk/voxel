@@ -1,6 +1,6 @@
 import 'package:squadron/squadron.dart';
 
-import '../core/voxel_model.dart';
+import '../core/voxel_coords.dart';
 
 /// Manual Squadron protocol. Only primitive lists/maps and owned buffers cross
 /// the boundary; domain classes and record keys stay on their respective side.
@@ -11,7 +11,7 @@ abstract final class VoxelWorkerCommand {
   /// Command ID for clearing a session's cached chunks on a worker.
   static const clear = 2;
 
-  /// Command ID for decoding a raw voxel asset into a [VoxelModel].
+  /// Command ID for decoding a raw voxel asset into a `VoxelModel`.
   static const decode = 3;
 
   /// Command ID for querying a worker's diagnostic status counters.
