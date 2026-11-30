@@ -1,6 +1,9 @@
 import 'package:flutter_scene/scene.dart';
 import 'package:vector_math/vector_math.dart';
+import 'package:voxel_engine/codec.dart';
 import 'package:voxel_engine/core.dart';
+
+import 'vox_pbr_material.dart';
 
 /// [VoxelBoxModel]s as flutter_scene meshes: creatures, held items, drops.
 /// The faces wind like chunk meshes, seen through a `MirroredCamera`.
@@ -51,6 +54,76 @@ abstract final class VoxelModelMesh {
     final g = geometry(voxels, scale, origin);
     final node = Node();
     if (g != null) node.mesh = Mesh(g, material());
+    return node;
+  }
+
+  /// Builds a [Node] from a decoded MagicaVoxel [scene], batching voxels into
+  /// shared PBR [MeshPrimitive]s by surface material properties.
+  ///
+  /// Default opaque diffuse voxels reuse [material]; non-emissive PBR slots
+  /// batch by `(type, effectiveMetallic, roughness, specular, ior, transparency,
+  /// paletteAlpha)`; emissive slots batch per palette index so each emissive
+  /// color drives its own `emissiveFactor`.
+  static Node fromVoxScene(
+    VoxScene scene, {
+    double scale = 1.0,
+    Vector3? origin,
+    bool useTransmission = false,
+    Geometry? Function(Map<IVec3, Vector3> voxels, double scale, [Vector3? origin])? geometryBuilder,
+  }) {
+    final node = Node();
+    if (scene.placements.isEmpty) return node;
+    final buildGeometry = geometryBuilder ?? geometry;
+
+    final placed = <IVec3, int>{};
+    for (final placement in scene.placements) {
+      scene.walkPlacement(placement, (x, y, z, paletteIndex) {
+        placed[IVec3(x, y, z)] = paletteIndex;
+      });
+    }
+    if (placed.isEmpty) return node;
+
+    final defaultDiffuseVoxels = <IVec3, Vector3>{};
+    final pbrBuckets = <Object, ({PhysicallyBasedMaterial mat, Map<IVec3, Vector3> voxels})>{};
+
+    for (final entry in placed.entries) {
+      final paletteIndex = entry.value;
+      final srgb = scene.palette[paletteIndex];
+      final paletteAlpha = ((srgb >>> 24) & 0xFF) / 255.0;
+      final mat = scene.materialAt(paletteIndex);
+      final linearRgb = linearRgbFromSrgb(srgb);
+
+      if (mat.isDefaultDiffuse && paletteAlpha >= 1.0) {
+        defaultDiffuseVoxels[entry.key] = linearRgb;
+        continue;
+      }
+
+      final Object key = mat.isEmissive
+          ? ('emit', paletteIndex)
+          : (mat.type, mat.effectiveMetallic, mat.roughness, mat.specular, mat.ior, mat.transparency, paletteAlpha);
+      final bucket = pbrBuckets.putIfAbsent(
+        key,
+        () => (
+          mat: buildPbrMaterialFromVox(mat, srgbColor: srgb, applyBaseColor: false, useTransmission: useTransmission),
+          voxels: <IVec3, Vector3>{},
+        ),
+      );
+      bucket.voxels[entry.key] = linearRgb;
+    }
+
+    final primitives = <MeshPrimitive>[];
+    if (defaultDiffuseVoxels.isNotEmpty) {
+      final g = buildGeometry(defaultDiffuseVoxels, scale, origin);
+      if (g != null) primitives.add(MeshPrimitive(g, material()));
+    }
+    for (final bucket in pbrBuckets.values) {
+      final g = buildGeometry(bucket.voxels, scale, origin);
+      if (g != null) primitives.add(MeshPrimitive(g, bucket.mat));
+    }
+
+    if (primitives.isNotEmpty) {
+      node.mesh = Mesh.primitives(primitives: primitives);
+    }
     return node;
   }
 }

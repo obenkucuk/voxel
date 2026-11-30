@@ -80,9 +80,9 @@ fvm dart compile exe packages/voxel_engine/tool/benchmark_suite.dart -o /tmp/vox
 
 ### Dalga 3 — MagicaVoxel Ekosistem Zenginliği ve İleri Seviye Yetenekler (P2 / Opsiyonel)
 
-- [ ] **Temiz `.vox` sahne grafiği round-trip ve motor/oyun ayrımı (`vox_reader.dart`, `vox_writer.dart`):**
+- [x] **Temiz `.vox` sahne grafiği round-trip ve motor/oyun ayrımı (`vox_reader.dart`, `vox_writer.dart`):**
   - `writeVox` içindeki oyun-özel `'CUBE'` chunk'ının genel amaçlı `extraChunks` mekanizmasına dönüştürülmesi ve `readVoxScene` tarafından okunabilmesi (`cube`'un ham byte taramasından kurtarılması),
   - `readVox`'un sabit `(+4, +8, +4)` boşluk yerine opsiyonel çerçeveleme alması ve çok modelli `nTRN`/`nGRP`/`nSHP` sahne grafiği yazabilen Dart `.vox` yazıcısı ile `cube` Python scriptlerinin ve oyun-içi editör dışa aktarımının birleştirilmesi.
-- [ ] **MagicaVoxel `MATL` (PBR), `IMAP`, `LAYR` ve `rCAM` desteği:**
+- [x] **MagicaVoxel `MATL` (PBR), `IMAP`, `LAYR` ve `rCAM` desteği:**
   - `MATL` (`_metal`, `_rough`, `_emit`, `_flux`, `_glass`, `_alpha`, `_ior`) ve `IMAP` chunk'larının `VoxScene` içinde `256` elemanlı malzeme tablosu olarak ayrıştırılması; palet/malzeme indeksinin render hattına taşınarak metalik, ışıldayan (emissive) ve yarı saydam/cam voksel malzemelerinin doğrudan desteklenmesi,
   - `rCAM` kamera chunk'larının `VoxelViewPreset`'e ve `nSHP` model `_flip` özniteliklerinin okuyucuya eklenmesi.

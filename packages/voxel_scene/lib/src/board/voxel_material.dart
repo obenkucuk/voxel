@@ -1,4 +1,7 @@
 import 'package:flutter_scene/scene.dart';
+import 'package:voxel_engine/codec.dart';
+
+import '../scene/vox_pbr_material.dart';
 
 /// Material helpers for board voxel rendering.
 ///
@@ -18,6 +21,25 @@ abstract final class VoxelMaterial {
         ..roughnessFactor = roughness
         ..metallicFactor = metallic
         ..specular = specular;
+
+  /// Builds a [PhysicallyBasedMaterial] from a MagicaVoxel [VoxMaterial]
+  /// descriptor and optional `0xAARRGGBB` [srgbColor] palette entry.
+  ///
+  /// When [applyBaseColor] is `true` and [srgbColor] is given, the converted
+  /// linear RGB channels populate `baseColorFactor`. When [useTransmission] is
+  /// `true`, transparent materials populate `transmission` instead of alpha
+  /// blending unless [srgbColor] itself carries partial alpha.
+  static PhysicallyBasedMaterial fromVoxMaterial(
+    VoxMaterial mat, {
+    int? srgbColor,
+    bool applyBaseColor = true,
+    bool useTransmission = false,
+  }) => buildPbrMaterialFromVox(
+    mat,
+    srgbColor: srgbColor,
+    applyBaseColor: applyBaseColor,
+    useTransmission: useTransmission,
+  );
 
   /// Whether [material] supports toggling rounded-surface normal shading via
   /// [setRoundingShading].

@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter_scene/scene.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
+import 'package:voxel_engine/codec.dart';
 import 'package:voxel_engine/core.dart';
 import 'package:voxel_engine/meshing.dart';
 import 'package:voxel_scene/voxel_scene.dart';
@@ -165,6 +166,52 @@ void main() {
       renderer.setRoundingShading(true);
       expect(renderer.roundingShading, isTrue);
     });
+
+    test('fromVoxMaterial maps diffuse, metal, glass, and emit VoxMaterial properties', () {
+      final diffuse = VoxelMaterial.fromVoxMaterial(const VoxMaterial.diffuse(1));
+      expect(diffuse.roughnessFactor, closeTo(0.9, 1e-6));
+      expect(diffuse.metallicFactor, 0.0);
+      expect(diffuse.alphaMode, AlphaMode.opaque);
+
+      final metal = VoxelMaterial.fromVoxMaterial(
+        VoxMaterial.fromAttributes(2, {'_type': '_metal', '_weight': '0.85', '_rough': '0.2', '_sp': '1.8'}),
+        srgbColor: 0xFFFF8000,
+      );
+      expect(metal.metallicFactor, closeTo(0.85, 1e-6));
+      expect(metal.roughnessFactor, closeTo(0.2, 1e-6));
+      expect(metal.specular, closeTo(1.0, 1e-6));
+      expect(metal.baseColorFactor.r, closeTo(1.0, 1e-5));
+      expect(metal.baseColorFactor.g, closeTo(0.21586, 1e-4));
+      expect(metal.baseColorFactor.b, 0.0);
+      expect(metal.baseColorFactor.a, 1.0);
+
+      final glassDesc = VoxMaterial.fromAttributes(3, {
+        '_type': '_glass',
+        '_weight': '1.0',
+        '_rough': '0.05',
+        '_ri': '0.5',
+        '_trans': '0.6',
+      });
+      final glassBlend = VoxelMaterial.fromVoxMaterial(glassDesc);
+      expect(glassBlend.alphaMode, AlphaMode.blend);
+      expect(glassBlend.baseColorFactor.a, closeTo(0.4, 1e-6));
+      expect(glassBlend.ior, closeTo(1.5, 1e-6));
+      expect(glassBlend.transmission, 0.0);
+
+      final glassTransmission = VoxelMaterial.fromVoxMaterial(glassDesc, useTransmission: true);
+      expect(glassTransmission.transmission, closeTo(0.6, 1e-6));
+      expect(glassTransmission.alphaMode, AlphaMode.opaque);
+      expect(glassTransmission.ior, closeTo(1.5, 1e-6));
+
+      final emitMat = VoxelMaterial.fromVoxMaterial(
+        VoxMaterial.fromAttributes(4, {'_type': '_emit', '_weight': '0.5', '_emit': '1.0', '_flux': '2.0'}),
+        srgbColor: 0xFFFF8000,
+      );
+      expect(emitMat.emissiveFactor.r, closeTo(1.0, 1e-5));
+      expect(emitMat.emissiveFactor.g, closeTo(0.21586, 1e-4));
+      expect(emitMat.emissiveFactor.b, 0.0);
+      expect(emitMat.emissiveStrength, closeTo(50.0, 1e-5));
+    });
   });
 
   group('Haze, DebrisParticles, WeatherParticles, StillSky, DayNightSky, RenderSizeWatch', () {
@@ -270,6 +317,88 @@ void main() {
         watch.changed([view], region: const ui.Rect.fromLTWH(0, 0, 100, 100), pixelRatio: 3.0, renderScale: 0.75),
         isTrue,
       );
+    });
+  });
+
+  group('VoxelModelMesh.fromVoxScene', () {
+    test('returns an empty Node for scenes with no visible placements', () {
+      final emptyScene = VoxScene(
+        models: [
+          encodeVoxModelPart(1, 1, 1, [(x: 0, y: 0, z: 0, colorIndex: 1)]),
+        ],
+        palette: defaultVoxPalette(),
+        placements: const [],
+        hiddenObjectNames: const ['hidden'],
+        hasSceneGraph: true,
+      );
+      final node = VoxelModelMesh.fromVoxScene(emptyScene);
+      expect(node.mesh, isNull);
+    });
+
+    test('batches diffuse, metal, glass, and per-color emissive voxels into MeshPrimitives', () {
+      final palette = defaultVoxPalette();
+      palette[1] = 0xFF808080; // default diffuse
+      palette[2] = 0xFFFFD700; // metal gold
+      palette[3] = 0xFF88CCFF; // glass
+      palette[4] = 0xFFFF0000; // emit red
+      palette[5] = 0xFF00FF00; // emit green
+      palette[6] = 0xFFC0C0C0; // metal silver sharing identical PBR params
+
+      final materials = List<VoxMaterial>.generate(256, VoxMaterial.diffuse);
+      materials[2] = VoxMaterial.fromAttributes(2, {'_type': '_metal', '_weight': '1.0', '_rough': '0.15'});
+      materials[3] = VoxMaterial.fromAttributes(3, {'_type': '_glass', '_trans': '0.7', '_ri': '0.5'});
+      materials[4] = VoxMaterial.fromAttributes(4, {'_type': '_emit', '_emit': '1.0', '_flux': '1.0'});
+      materials[5] = VoxMaterial.fromAttributes(5, {'_type': '_emit', '_emit': '1.0', '_flux': '1.0'});
+      materials[6] = VoxMaterial.fromAttributes(6, {'_type': '_metal', '_weight': '1.0', '_rough': '0.15'});
+
+      final part = encodeVoxModelPart(6, 1, 1, [
+        (x: 0, y: 0, z: 0, colorIndex: 1),
+        (x: 1, y: 0, z: 0, colorIndex: 2),
+        (x: 2, y: 0, z: 0, colorIndex: 3),
+        (x: 3, y: 0, z: 0, colorIndex: 4),
+        (x: 4, y: 0, z: 0, colorIndex: 5),
+        (x: 5, y: 0, z: 0, colorIndex: 6),
+      ]);
+      final scene = VoxScene(
+        models: [part],
+        palette: palette,
+        placements: const [(model: 0, transform: VoxTransform.identity(), name: 'multi')],
+        hiddenObjectNames: const [],
+        hasSceneGraph: false,
+        materials: materials,
+      );
+
+      Geometry buildTestGeometry(Map<IVec3, Vector3> voxels, double scale, [Vector3? origin]) {
+        expect(VoxelBoxModel.arrays(voxels, scale, origin), isNotNull);
+        return TestGeometry(0, VoxelMeshKind.faces);
+      }
+
+      final node = VoxelModelMesh.fromVoxScene(scene, scale: 0.5, geometryBuilder: buildTestGeometry);
+      final mesh = node.mesh!;
+      expect(mesh.primitives, hasLength(5));
+      expect(mesh.primitives.first.material, same(VoxelModelMesh.material()));
+      final metalMats = mesh.primitives
+          .map((p) => p.material)
+          .whereType<PhysicallyBasedMaterial>()
+          .where((m) => m.metallicFactor == 1.0)
+          .toList();
+      expect(metalMats, hasLength(1));
+      expect(metalMats.single.baseColorFactor.r, 1.0);
+      expect(metalMats.single.baseColorFactor.g, 1.0);
+      expect(metalMats.single.baseColorFactor.b, 1.0);
+
+      final transmissionNode = VoxelModelMesh.fromVoxScene(
+        scene,
+        useTransmission: true,
+        geometryBuilder: buildTestGeometry,
+      );
+      final glassMats = transmissionNode.mesh!.primitives
+          .map((p) => p.material)
+          .whereType<PhysicallyBasedMaterial>()
+          .where((m) => m.transmission > 0.0)
+          .toList();
+      expect(glassMats, hasLength(1));
+      expect(glassMats.single.transmission, closeTo(0.7, 1e-6));
     });
   });
 }

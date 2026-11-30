@@ -253,5 +253,63 @@ void main() {
         (12, 30, -21),
       );
     });
+
+    test('parses MATL, IMAP, LAYR, rCAM, and passthrough custom chunks and applies VoxFraming', () {
+      final imapBytes = Uint8List.fromList(List<int>.generate(256, (i) => (i + 1) & 0xFF));
+      final content = [
+        ...chunk('PACK', words([1])),
+        ...chunk('SIZE', words([2, 2, 2])),
+        ...chunk('XYZI', [
+          ...words([1]),
+          0,
+          0,
+          0,
+          2,
+        ]),
+        ...chunk('LAYR', [
+          ...words([0]),
+          ...dict({'_name': 'L0', '_color': '10 20 30'}),
+          ...words([0]),
+        ]),
+        ...chunk('MATL', [
+          ...words([2]),
+          ...dict({'_type': '_media', '_weight': '0.5', '_trans': '0.4'}),
+        ]),
+        ...chunk('IMAP', imapBytes),
+        ...chunk('rCAM', [
+          ...words([0]),
+          ...dict({'_mode': 'iso', '_focus': '1 2 3', '_angle': '20 35 0', '_radius': '25', '_frustum': '0.8'}),
+        ]),
+        ...chunk('META', [42, 43, 44]),
+      ];
+      final bytes = Uint8List.fromList([
+        ...ascii.encode('VOX '),
+        ...words([150]),
+        ...ascii.encode('MAIN'),
+        ...words([0, content.length]),
+        ...content,
+      ]);
+
+      final scene = readVoxScene(bytes);
+      expect(scene.materials[2].type, VoxMaterialType.media);
+      expect(scene.materials[2].transparency, closeTo(0.2, 1e-6));
+      expect(scene.indexMap, imapBytes);
+      expect(scene.layers[0]?.name, 'L0');
+      expect(scene.layers[0]?.color, 0xFF0A141E);
+      expect(scene.cameras.single.mode, 'iso');
+      expect(scene.cameras.single.frustum, closeTo(0.8, 1e-6));
+      expect(scene.customChunks.single.id, 'META');
+      expect(scene.customChunks.single.content, [42, 43, 44]);
+      expect(scene.toBlockTable().def(2).solid, isFalse);
+
+      final tight = readVox(bytes, framing: VoxFraming.tight);
+      expect((tight.width, tight.height, tight.depth), (1, 1, 1));
+      final padded = readVox(
+        bytes,
+        framing: const VoxFraming(padMinX: 1, padMaxX: 2, padMinY: 3, padMaxY: 0, padMinZ: 0, padMaxZ: 1),
+        preserveModelBounds: true,
+      );
+      expect((padded.width, padded.height, padded.depth), (5, 5, 3));
+    });
   });
 }

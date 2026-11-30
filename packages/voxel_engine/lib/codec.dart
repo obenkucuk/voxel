@@ -1,4 +1,5 @@
 export 'src/codec/edit_delta_codec.dart';
+export 'src/codec/vox_material.dart';
 export 'src/codec/vox_palette.dart';
 export 'src/codec/vox_reader.dart';
 export 'src/codec/vox_writer.dart';
