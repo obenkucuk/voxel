@@ -39,7 +39,14 @@ void main() {
     expect(terrainFrag, contains('GetUV0().x > 0.5 ? 1.0 : VoxelTint()'));
     expect(terrainFrag, contains('TerrainLight(GetUV1())'));
 
+    final voxelBundleAscii = latin1.decode(voxelBundle.readAsBytesSync());
+    expect(voxelBundleAscii, contains('VoxelFaces'));
+    expect(voxelBundleAscii, contains('VoxelRounded'));
+
     final voxelVert = File('shaders/voxel_faces.vert').readAsStringSync();
     expect(voxelVert, contains('in vec3 face_record;'));
+    expect(voxelVert, contains('floor((position + 1.0) * 0.5)'));
+    expect(voxelVert, isNot(contains('parity')));
+    expect(voxelVert, isNot(contains('pitch')));
   });
 }

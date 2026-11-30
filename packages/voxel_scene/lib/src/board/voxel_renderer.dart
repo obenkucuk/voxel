@@ -1,6 +1,6 @@
 import 'dart:collection';
 import 'dart:math' as math;
-import 'dart:ui' show Color, Size;
+import 'dart:ui' show Size;
 
 import 'package:flutter_scene/scene.dart';
 import 'package:vector_math/vector_math.dart' as vm;
@@ -135,7 +135,6 @@ final class VoxelRenderer {
   int _residentBytes = 0;
   int? _forcedDetailStep;
   bool _visibilityEnabled = true;
-  bool _jointShadingEnabled = true;
   double _refreshIn = 0;
   bool _disposed = false, _failed = false;
 
@@ -163,7 +162,6 @@ final class VoxelRenderer {
     ..._profile.toStatsMap(),
     'regions': _regions.length,
     'visibilityEnabled': _visibilityEnabled,
-    'jointCoreFraction': material.parameters.getFloat('core_fraction'),
     ...model.storageStats,
     ...worker.measurementStats,
     'meshConcurrency': _dispatcher.concurrency,
@@ -413,19 +411,8 @@ final class VoxelRenderer {
     onWorkAvailable();
   }
 
-  /// Diagnostic switch: remove joint shading cost without changing occupancy.
-  void setJointShadingEnabled(bool enabled) {
-    if (_jointShadingEnabled == enabled) return;
-    _jointShadingEnabled = enabled;
-    _updateMaterialParams();
-    onWorkAvailable();
-  }
-
   void _updateMaterialParams() {
-    material.parameters
-      ..setFloat('rounded_surface', roundingShading ? 1 : 0)
-      ..setFloat('core_fraction', _jointShadingEnabled ? 1 / shape.pitch : 1)
-      ..setColor('filler_color', const Color(0xFF48505A));
+    material.parameters.setFloat('rounded_surface', roundingShading ? 1 : 0);
   }
 
   Node _buildPartNode(VoxelMeshPart part) {

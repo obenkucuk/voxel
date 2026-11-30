@@ -52,7 +52,7 @@ class VoxelGeometry {
   static Future<VoxelGeometry> _load() async {
     gpu.ShaderLibrary? library;
     try {
-      final assetKey = await gpu.resolveShaderBundleKey('voxel');
+      final assetKey = await gpu.resolveShaderBundleKey('voxel', package: 'voxel_scene');
       library = await gpu.loadShaderLibraryAsync(assetKey);
     } on Object {
       // Host app has no generated 'voxel' shader bundle index; fall back to

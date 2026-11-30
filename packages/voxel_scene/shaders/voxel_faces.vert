@@ -29,11 +29,9 @@ void main() {
                         float((code >> 14u) & 127u));
   position[int(u)] += cu * float(extents & 127u);
   position[int(v)] += cv * float((extents >> 7u) & 127u);
-  // Even spans are 10-unit cubes; odd spans are actual joint prisms.
-  // Decode their unequal widths before applying the root's cell pitch.
-  float pitch = length(voxel.model_transform[0].xyz);
-  vec3 parity = mod(position, 2.0);
-  position = floor(position * 0.5) + parity / pitch;
+  // Subcell coordinates encode even (-face) and odd (+face) cell boundaries;
+  // decode them to unit-cell coordinates independent of model_transform scale.
+  position = floor((position + 1.0) * 0.5);
   uint rgb = uint(face_record.z);
   uint axis = face / 2u;
   float s = (face & 1u) == 0u ? 1.0 : -1.0;
