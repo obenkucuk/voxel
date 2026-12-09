@@ -303,7 +303,7 @@ final class VoxelRenderer {
       _positionRoot();
       _syncRegions();
       for (final region in _regions.values) {
-        _dirty(region);
+        _dirty(region, hard: true);
       }
     } else {
       final invalidation = VoxelMeshInvalidation(model, change);
@@ -345,7 +345,7 @@ final class VoxelRenderer {
       _lod.onGeometryEdited();
       _syncRegions();
       for (final region in _regions.values) {
-        _dirty(region);
+        _dirty(region, hard: true);
       }
     }
     void updateRadius(Node node) {
@@ -369,8 +369,12 @@ final class VoxelRenderer {
     onWorkAvailable();
   }
 
-  void _dirty(VoxelRegion region) {
+  void _dirty(VoxelRegion region, {bool hard = false}) {
     region.revision++;
+    if (hard) {
+      region.formatEpoch++;
+      region.consecutiveDiscards = 0;
+    }
     _setRegionFlags(region, dirty: true);
     if (region.needed) _queue.put(region);
   }
@@ -529,6 +533,8 @@ final class VoxelRenderer {
       if (region.step != step) {
         region.step = step;
         region.revision++;
+        region.formatEpoch++;
+        region.consecutiveDiscards = 0;
         _setRegionFlags(region, dirty: true);
       }
       region.priority = distance + (region.visible ? 0 : 1e7);
@@ -563,6 +569,8 @@ final class VoxelRenderer {
     _residentBytes -= region.bytes;
     region.node = null;
     region.bytes = region.faces = region.triangles = region.renderedStep = 0;
+    region.renderedRevision = -1;
+    region.consecutiveDiscards = 0;
     if (identical(_regions[region.packedKey], region)) {
       _setRegionFlags(region, dirty: true);
     } else {
@@ -572,8 +580,25 @@ final class VoxelRenderer {
 
   bool _isActiveRegion(VoxelRegion region) => identical(_regions[region.packedKey], region);
 
+  bool _canAcceptResult(VoxelRegion region, int revision, int formatEpoch, int step) {
+    if (!_isActiveRegion(region) || !region.needed) return false;
+    if (region.formatEpoch != formatEpoch || region.step != step) return false;
+    if (region.revision == revision) return true;
+    return region.consecutiveDiscards > 0 && revision > region.renderedRevision;
+  }
+
+  void _onStaleDiscard(VoxelRegion region, int revision, int formatEpoch, int step) {
+    if (_isActiveRegion(region) &&
+        region.needed &&
+        region.formatEpoch == formatEpoch &&
+        region.step == step &&
+        region.revision != revision) {
+      region.consecutiveDiscards++;
+    }
+  }
+
   bool _isValidUpload(VoxelUpload upload) =>
-      _isActiveRegion(upload.region) && upload.region.revision == upload.revision && upload.region.needed;
+      _canAcceptResult(upload.region, upload.revision, upload.formatEpoch, upload.step);
 
   void _requeueIfNeeded(VoxelRegion region) {
     if (_isActiveRegion(region) && region.needed) _queue.put(region);
@@ -593,7 +618,7 @@ final class VoxelRenderer {
     }
     _lod.onPressure();
     _refreshIn = 0;
-    _dirty(region);
+    _dirty(region, hard: true);
     return false;
   }
 
@@ -613,15 +638,20 @@ final class VoxelRenderer {
     region.faces = faces;
     region.triangles = triangles;
     region.renderedStep = upload.step;
+    region.renderedRevision = upload.revision;
     region.node = upload.parts.isEmpty ? null : upload.node;
     if (region.node != null) root.add(region.node!);
-    _setRegionFlags(region, dirty: false);
+    final stillDirty =
+        region.revision != upload.revision || region.formatEpoch != upload.formatEpoch || region.step != upload.step;
+    region.consecutiveDiscards = stillDirty ? math.max(region.consecutiveDiscards, 1) : 0;
+    _setRegionFlags(region, dirty: stillDirty);
   }
 
   void _drainUploads() {
     _uploads.drain(
       isFailed: () => _failed,
       isValid: _isValidUpload,
+      onStale: (upload) => _onStaleDiscard(upload.region, upload.revision, upload.formatEpoch, upload.step),
       admit: _admitUpload,
       residentBytes: () => _residentBytes,
       buildPartNode: _buildPartNode,
@@ -637,6 +667,8 @@ final class VoxelRenderer {
       isActiveRegion: _isActiveRegion,
       isRounded: () => shape.cornerRadius > 0,
       onBeforeDispatch: _lod.cancel,
+      canAcceptResult: _canAcceptResult,
+      onStaleDiscard: _onStaleDiscard,
       isValidUpload: _isValidUpload,
       admitUpload: (upload) => _admitUpload(upload, includePending: true),
       onRetryRegion: _requeueIfNeeded,

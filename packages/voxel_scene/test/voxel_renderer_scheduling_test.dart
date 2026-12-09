@@ -333,4 +333,84 @@ void main() {
     expect(renderer.measurementStats['readyMeshResults'], 0);
     expect(renderer.root.children, isEmpty);
   });
+
+  test('sustained rapid edits commit intermediate meshes instead of starving', () async {
+    factory.createMicros = 0;
+    tick();
+    await finish([testMeshPart(VoxelMeshKind.faces)]);
+    tick();
+    expect(renderer.isIdle, isTrue);
+    final initialNode = renderer.root.children.single;
+
+    void editCell(int color) {
+      renderer.model.setBlock(0, 0, 0, color);
+      renderer.invalidate(const VoxelChange(chunks: {(x: 0, y: 0, z: 0)}, cells: [(x: 0, y: 0, z: 0)]));
+    }
+
+    // First edit during an in-flight job still discards once to coalesce.
+    editCell(0xFF00FF00);
+    tick();
+    editCell(0xFF0000FF);
+    await finish([testMeshPart(VoxelMeshKind.faces)]);
+    tick();
+    expect(renderer.measurementStats['discardedMeshJobs'], 1);
+    expect(renderer.root.children.single, same(initialNode));
+
+    // Once a region has already discarded, subsequent rapid edits must commit
+    // forward progress and immediately keep remeshing for the newest edit.
+    editCell(0xFFFFFF00);
+    await finish([testMeshPart(VoxelMeshKind.faces)]);
+    tick();
+    expect(renderer.measurementStats['discardedMeshJobs'], 1);
+    final intermediateNode = renderer.root.children.single;
+    expect(intermediateNode, isNot(same(initialNode)));
+    expect(renderer.isSurfaceCurrent((x: 0, y: 0, z: 0)), isFalse);
+    expect(renderer.isIdle, isFalse);
+
+    // Continued edits while the next job is in flight keep committing without
+    // discarding, then settle cleanly once edits stop.
+    editCell(0xFFFF00FF);
+    await finish([testMeshPart(VoxelMeshKind.faces)]);
+    tick();
+    expect(renderer.measurementStats['discardedMeshJobs'], 1);
+    final secondIntermediate = renderer.root.children.single;
+    expect(secondIntermediate, isNot(same(intermediateNode)));
+    expect(renderer.isSurfaceCurrent((x: 0, y: 0, z: 0)), isFalse);
+
+    await finish([testMeshPart(VoxelMeshKind.faces)]);
+    tick();
+    expect(renderer.isSurfaceCurrent((x: 0, y: 0, z: 0)), isTrue);
+    expect(renderer.isIdle, isTrue);
+  });
+
+  test('topology and LOD changes still discard in-flight jobs after prior edit discards', () async {
+    factory.createMicros = 0;
+    tick();
+    await finish([testMeshPart(VoxelMeshKind.faces)]);
+    tick();
+
+    // Trigger one edit discard so anti-starvation is armed on the region.
+    renderer.model.setBlock(0, 0, 0, 0xFF00FF00);
+    renderer.invalidate(const VoxelChange(chunks: {(x: 0, y: 0, z: 0)}, cells: [(x: 0, y: 0, z: 0)]));
+    tick();
+    renderer.model.setBlock(0, 0, 0, 0xFF0000FF);
+    renderer.invalidate(const VoxelChange(chunks: {(x: 0, y: 0, z: 0)}, cells: [(x: 0, y: 0, z: 0)]));
+    await finish([testMeshPart(VoxelMeshKind.faces)]);
+    tick();
+    expect(renderer.measurementStats['discardedMeshJobs'], 1);
+    final beforeTopology = renderer.root.children.single;
+
+    // A topology change (sharp -> rounded) must never commit the stale sharp job.
+    renderer.setShape(const VoxelBlockShape(cubeCornerRadius: 1));
+    await finish([testMeshPart(VoxelMeshKind.faces)]);
+    tick();
+    expect(renderer.measurementStats['discardedMeshJobs'], 2);
+    expect(renderer.root.children.single, same(beforeTopology));
+    expect(worker.jobs.last.rounded, isTrue);
+
+    await finish([testMeshPart(VoxelMeshKind.roundedCubes)]);
+    tick();
+    expect(renderer.root.children.single, isNot(same(beforeTopology)));
+    expect(renderer.isIdle, isTrue);
+  });
 }

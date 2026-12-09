@@ -86,6 +86,8 @@ final class VoxelMeshDispatcher {
     required bool Function(VoxelRegion region) isActiveRegion,
     required bool Function() isRounded,
     required void Function() onBeforeDispatch,
+    bool Function(VoxelRegion region, int revision, int formatEpoch, int step)? canAcceptResult,
+    void Function(VoxelRegion region, int revision, int formatEpoch, int step)? onStaleDiscard,
     required bool Function(VoxelUpload upload) isValidUpload,
     required bool Function(VoxelUpload upload) admitUpload,
     required void Function(VoxelRegion region) onRetryRegion,
@@ -129,7 +131,7 @@ final class VoxelMeshDispatcher {
         inFlightJobs++;
         region.inFlight = true;
         region.lastDispatchedMicros = nowMicros;
-        final revision = region.revision, step = region.step;
+        final revision = region.revision, formatEpoch = region.formatEpoch, step = region.step;
         region.inFlightStep = step;
         final setupStart = preparationNowMicros();
         final job = VoxelMeshJob(
@@ -157,7 +159,11 @@ final class VoxelMeshDispatcher {
                     region.inFlightStep = 0;
                     return;
                   }
-                  if (!isActiveRegion(region) || region.revision != revision || !region.needed) {
+                  final accepted =
+                      canAcceptResult?.call(region, revision, formatEpoch, step) ??
+                      (isActiveRegion(region) && region.revision == revision && region.needed);
+                  if (!accepted) {
+                    onStaleDiscard?.call(region, revision, formatEpoch, step);
                     region.inFlight = false;
                     region.inFlightStep = 0;
                     discardedJobs++;
@@ -170,6 +176,8 @@ final class VoxelMeshDispatcher {
                       isActiveRegion: isActiveRegion,
                       isRounded: isRounded,
                       onBeforeDispatch: onBeforeDispatch,
+                      canAcceptResult: canAcceptResult,
+                      onStaleDiscard: onStaleDiscard,
                       isValidUpload: isValidUpload,
                       admitUpload: admitUpload,
                       onRetryRegion: onRetryRegion,
@@ -180,8 +188,22 @@ final class VoxelMeshDispatcher {
                     return;
                   }
                   final bytes = parts.fold<int>(0, (sum, part) => sum + part.gpuBytes);
-                  final upload = VoxelUpload(region, revision, step, parts, bytes, preparationNowMicros());
-                  uploads.pruneStale(isValid: isValidUpload, onRetry: onRetryRegion);
+                  final upload = VoxelUpload(
+                    region,
+                    revision,
+                    step,
+                    parts,
+                    bytes,
+                    preparationNowMicros(),
+                    formatEpoch: formatEpoch,
+                  );
+                  uploads.pruneStale(
+                    isValid: isValidUpload,
+                    onStale: onStaleDiscard == null
+                        ? null
+                        : (stale) => onStaleDiscard(stale.region, stale.revision, stale.formatEpoch, stale.step),
+                    onRetry: onRetryRegion,
+                  );
                   if (!admitUpload(upload)) {
                     region.inFlight = false;
                     region.inFlightStep = 0;
@@ -202,6 +224,8 @@ final class VoxelMeshDispatcher {
                     isActiveRegion: isActiveRegion,
                     isRounded: isRounded,
                     onBeforeDispatch: onBeforeDispatch,
+                    canAcceptResult: canAcceptResult,
+                    onStaleDiscard: onStaleDiscard,
                     isValidUpload: isValidUpload,
                     admitUpload: admitUpload,
                     onRetryRegion: onRetryRegion,

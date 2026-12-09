@@ -32,6 +32,17 @@ final class VoxelRegion {
   /// Monotonically incremented revision number for invalidating stale jobs.
   int revision = 0;
 
+  /// The revision of the currently resident mesh, or `-1` if not resident.
+  int renderedRevision = -1;
+
+  /// Incremented on format- or layout-breaking invalidations (reset, resize,
+  /// topology change, LOD step change) that must never commit stale results.
+  int formatEpoch = 0;
+
+  /// Consecutive edit-only stale discards for this region; enables forward
+  /// progress under sustained rapid edits once a region has already discarded.
+  int consecutiveDiscards = 0;
+
   /// The GPU memory footprint of the currently resident mesh, in bytes.
   int bytes = 0;
 
@@ -74,8 +85,8 @@ final class VoxelRegion {
 
 /// Staged mesh upload sliced across frame budgets.
 final class VoxelUpload {
-  /// Creates a staged upload for [region] at [revision] and LOD [step].
-  VoxelUpload(this.region, this.revision, this.step, this.parts, this.bytes, this.queuedAt);
+  /// Creates a staged upload for [region] at [revision], LOD [step], and [formatEpoch].
+  VoxelUpload(this.region, this.revision, this.step, this.parts, this.bytes, this.queuedAt, {this.formatEpoch = 0});
 
   /// Timestamp in microseconds when this upload was enqueued.
   final int queuedAt;
@@ -91,6 +102,9 @@ final class VoxelUpload {
 
   /// The region revision captured when this mesh job was dispatched.
   final int revision;
+
+  /// The region format epoch captured when this mesh job was dispatched.
+  final int formatEpoch;
 
   /// The LOD step built for this upload.
   final int step;

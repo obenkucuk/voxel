@@ -83,6 +83,7 @@ final class VoxelUploadQueue {
   /// Drops queued uploads whose region was removed, invalidated, or became unneeded.
   void pruneStale({
     required bool Function(VoxelUpload upload) isValid,
+    void Function(VoxelUpload upload)? onStale,
     required void Function(VoxelRegion region) onRetry,
   }) {
     if (_uploads.isEmpty) return;
@@ -92,6 +93,7 @@ final class VoxelUploadQueue {
     }
     if (stale == null) return;
     for (final upload in stale) {
+      onStale?.call(upload);
       remove(upload, retry: true, onRetry: onRetry);
     }
   }
@@ -116,6 +118,7 @@ final class VoxelUploadQueue {
   void drain({
     required bool Function() isFailed,
     required bool Function(VoxelUpload upload) isValid,
+    void Function(VoxelUpload upload)? onStale,
     required bool Function(VoxelUpload upload) admit,
     required int Function() residentBytes,
     required Node Function(VoxelMeshPart part) buildPartNode,
@@ -129,6 +132,7 @@ final class VoxelUploadQueue {
       while (_uploads.isNotEmpty && !isFailed()) {
         final upload = _uploads.first;
         if (!isValid(upload)) {
+          onStale?.call(upload);
           remove(upload, retry: true, onRetry: onRetry);
           continue;
         }
@@ -175,7 +179,7 @@ final class VoxelUploadQueue {
         final key = upload.region.key;
         upload.node.position = vm.Vector3(key.x * 32.0, key.y * 32.0, key.z * 32.0);
         commitRegion(upload);
-        remove(upload);
+        remove(upload, retry: upload.region.dirty, onRetry: onRetry);
         profile.lastCommitMicros = preparationNowMicros();
         if (watch.elapsedMicroseconds >= config.uploadBudgetMicros) {
           return;
